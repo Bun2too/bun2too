@@ -235,6 +235,34 @@ class OperationsTests(unittest.TestCase):
             operations.heartbeat_check(self.db)
             self.assertEqual(notifications.status(self.db)['incidents'], [])
 
+    def test_stale_daily_execution_alerts_immediately_after_a_restart(self):
+        stale = (datetime.now(timezone.utc) - timedelta(hours=27)).isoformat()
+        with patch.dict(os.environ, WORKFLOW_HEARTBEAT_ENABLED='true'):
+            with patch('crewai_agents.app.store.now', return_value=stale):
+                self.db.event('n8n:daily', 'n8n_execution_completed', operation='Generate daily campaign')
+            operations.save(self.db, 'watchdog_started', {'at': now()})
+            operations.heartbeat_check(self.db)
+        incidents = notifications.status(self.db)['incidents']
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(incidents[0]['key'], 'heartbeat:Generate daily campaign')
+        self.assertEqual(incidents[0]['status'], 'open')
+
+    def test_restarting_without_any_execution_does_not_restart_the_grace_period(self):
+        stale = (datetime.now(timezone.utc) - timedelta(hours=27)).isoformat()
+        operations.save(self.db, 'watchdog_started', {'at': stale})
+        stopped = Mock()
+        stopped.is_set.return_value = True
+        with patch.dict(os.environ, WORKFLOW_HEARTBEAT_ENABLED='true'):
+            operations.loop(stopped, self.db)
+            operations.heartbeat_check(self.db)
+        self.assertEqual(len(notifications.status(self.db)['incidents']), 1)
+
+    def test_new_monitor_without_execution_has_a_26_hour_grace(self):
+        with patch.dict(os.environ, WORKFLOW_HEARTBEAT_ENABLED='true'):
+            operations.save(self.db, 'watchdog_started', {'at': now()})
+            operations.heartbeat_check(self.db)
+        self.assertEqual(notifications.status(self.db)['incidents'], [])
+
     def test_real_channel_adapters_use_secure_smtp_and_check_slack_business_error(self):
         item = {'id':'test-id','channel':'email','incident':{'status':'open','title':'Failure','reason':'No credits',
                 'key':'campaign:test','episode':1,'run_id':'test'}}

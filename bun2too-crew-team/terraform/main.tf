@@ -161,7 +161,7 @@ resource "railway_service" "n8n_engine" {
   count        = local.owns_shared_resources ? 1 : 0
   project_id   = railway_project.fb_pipeline[0].id
   name         = "n8n-orchestrator"
-  source_image = "docker.io/n8nio/n8n:latest"
+  source_image = "docker.io/n8nio/n8n:2.41.4@sha256:3cd1d3a03f5e059a0757d8c95823ff09ef61d3b6bf7fcb4ac3ac5fd5303b6c6d"
   # ensure_n8n_volume.py provisions/verifies storage for the explicit environment.
   # Provider 0.6.2's nested volume update can return null after creation. Keep any
   # provider-observed attachment without creating, renaming or removing it here.
