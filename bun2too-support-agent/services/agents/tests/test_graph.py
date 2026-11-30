@@ -5,7 +5,7 @@ import anthropic
 import httpx2
 import pytest
 
-from relay_agents.contracts import IntakeCommand, IntakeRequest, Intent
+from relay_agents.contracts import Customer, IntakeCommand, IntakeRequest, Intent
 from relay_agents.graph import Deps
 from relay_agents.service import CaseService
 from relay_agents.specialists.base import Specialist, SpecialistContext, SpecialistResult
@@ -150,3 +150,44 @@ async def test_failed_run_records_the_error_class_and_http_status_only(
     events = await deps.store.events("bun2too", case_id)
     assert events[-1].reason == "run failed"
     assert events[-1].data == expected
+
+
+async def test_tickets_name_the_customer_and_carry_their_own_words(
+    service: CaseService, deps: Deps
+) -> None:
+    message = "My order never arrived.\n\nI paid on Monday."
+    accepted = await service.intake(
+        IntakeCommand(
+            tenant="bun2too",
+            idempotency_key="requester",
+            intake=IntakeRequest(
+                channel="email",
+                subject="Missing order",
+                message=message,
+                customer=Customer(id="cus_42", email="ana@example.com", name="Ana Silva"),
+            ),
+        )
+    )
+    await service.run("bun2too", accepted.case_id)
+
+    for port in fake_ports(deps):
+        description = next(iter(port.tickets.values())).draft.description
+        assert "Name: Ana Silva" in description
+        assert "Email: ana@example.com" in description
+        assert "Customer ID: cus_42" in description
+        assert "Subject: Missing order" in description
+        assert f"Original message:\n{message}" in description
+        assert f"Relay case: {accepted.case_id}" in description
+    events = await deps.store.events("bun2too", accepted.case_id)
+    assert "ana@example.com" not in str([e.data for e in events])
+
+
+async def test_a_ticket_says_when_the_customer_gave_no_details(
+    service: CaseService, deps: Deps
+) -> None:
+    await submit(service, "How do I send a private inquiry?")
+
+    description = next(iter(fake_ports(deps)[0].tickets.values())).draft.description
+    assert "Name: not given" in description
+    assert "Email: not given" in description
+    assert "Original message:\nHow do I send a private inquiry?" in description

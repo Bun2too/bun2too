@@ -14,10 +14,20 @@ def _adf(text: str) -> dict[str, Any]:
     return {
         "type": "doc",
         "version": 1,
-        "content": [
-            {"type": "paragraph", "content": [{"type": "text", "text": p}]} for p in paragraphs
-        ],
+        "content": [{"type": "paragraph", "content": _lines(p)} for p in paragraphs],
     }
+
+
+def _lines(paragraph: str) -> list[dict[str, Any]]:
+    """One text node per line with a hard break between, since ADF text nodes do not
+    render newlines and must not be empty."""
+    nodes: list[dict[str, Any]] = []
+    for i, line in enumerate(paragraph.split("\n")):
+        if i:
+            nodes.append({"type": "hardBreak"})
+        if line:
+            nodes.append({"type": "text", "text": line})
+    return nodes
 
 
 class JiraTicketPort:

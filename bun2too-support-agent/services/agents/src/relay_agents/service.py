@@ -40,8 +40,7 @@ class CaseService:
         case, created = await self._deps.store.open(
             tenant=command.tenant,
             idempotency_key=command.idempotency_key,
-            channel=command.intake.channel,
-            message=command.intake.message,
+            intake=command.intake,
             trace_id=current_trace_id() or uuid.uuid4().hex,
         )
         return IntakeAccepted(

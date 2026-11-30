@@ -86,7 +86,11 @@ def main() -> None:
         json={
             "tenant": "bun2too",
             "idempotencyKey": "trace-probe",
-            "intake": {"channel": "web_widget", "message": "How do I send a private inquiry?"},
+            "intake": {
+                "channel": "web_widget",
+                "message": "How do I send a private inquiry?",
+                "customer": {"email": "probe.customer@example.com", "name": "Probe Customer"},
+            },
         },
     )
 

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from relay_agents import case_machine
-from relay_agents.contracts import Case, CaseEvent, CaseStatus, Channel
+from relay_agents.contracts import Case, CaseEvent, CaseStatus, IntakeRequest
 
 
 class CaseNotFound(Exception):
@@ -13,10 +13,12 @@ class CaseNotFound(Exception):
 
 class CaseStore(Protocol):
     async def open(
-        self, *, tenant: str, idempotency_key: str, channel: Channel, message: str, trace_id: str
+        self, *, tenant: str, idempotency_key: str, intake: IntakeRequest, trace_id: str
     ) -> tuple[Case, bool]: ...
 
     async def get(self, tenant: str, case_id: str) -> Case | None: ...
+
+    async def intake(self, case_id: str) -> IntakeRequest: ...
 
     async def events(self, tenant: str, case_id: str, after: int = -1) -> list[CaseEvent]: ...
 
@@ -51,11 +53,12 @@ class InMemoryCaseStore:
         self._cases: dict[str, Case] = {}
         self._events: dict[str, list[CaseEvent]] = {}
         self._messages: dict[str, list[str]] = {}
+        self._intakes: dict[str, IntakeRequest] = {}
         self._keys: dict[tuple[str, str], str] = {}
         self._lock = asyncio.Lock()
 
     async def open(
-        self, *, tenant: str, idempotency_key: str, channel: Channel, message: str, trace_id: str
+        self, *, tenant: str, idempotency_key: str, intake: IntakeRequest, trace_id: str
     ) -> tuple[Case, bool]:
         async with self._lock:
             existing = self._keys.get((tenant, idempotency_key))
@@ -66,7 +69,7 @@ class InMemoryCaseStore:
                 id=f"case_{uuid.uuid4().hex[:20]}",
                 tenant=tenant,
                 status="received",
-                channel=channel,
+                channel=intake.channel,
                 created_at=at,
                 updated_at=at,
                 trace_id=trace_id,
@@ -82,17 +85,23 @@ class InMemoryCaseStore:
                 status="received",
                 actor="intake",
                 reason="intake accepted",
-                data={"channel": channel},
+                data={"channel": intake.channel},
             )
             self._cases[case.id] = case
             self._events[case.id] = [event]
-            self._messages[case.id] = [message]
+            self._messages[case.id] = [intake.message]
+            self._intakes[case.id] = intake
             self._keys[(tenant, idempotency_key)] = case.id
             return case, True
 
     async def get(self, tenant: str, case_id: str) -> Case | None:
         case = self._cases.get(case_id)
         return case if case and case.tenant == tenant else None
+
+    async def intake(self, case_id: str) -> IntakeRequest:
+        """The request as submitted: who asked, the subject and the original message."""
+        self._require(case_id)
+        return self._intakes[case_id]
 
     async def events(self, tenant: str, case_id: str, after: int = -1) -> list[CaseEvent]:
         if not await self.get(tenant, case_id):

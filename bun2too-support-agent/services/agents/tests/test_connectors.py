@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -24,6 +25,7 @@ SECRET = "client-secret-value"
 class FakeJira:
     def __init__(self) -> None:
         self.issues: dict[str, list[str]] = {}
+        self.descriptions: dict[str, dict[str, object]] = {}
         self.creates = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -34,7 +36,9 @@ class FakeJira:
         if request.url.path == "/rest/api/3/issue" and request.method == "POST":
             self.creates += 1
             key = f"SUP-{self.creates}"
-            self.issues[key] = json.loads(request.content)["fields"]["labels"]
+            fields = json.loads(request.content)["fields"]
+            self.issues[key] = fields["labels"]
+            self.descriptions[key] = fields["description"]
             return httpx.Response(201, json={"id": "1", "key": key})
         return httpx.Response(201, json={})
 
@@ -51,6 +55,33 @@ async def test_jira_ensure_ticket_is_idempotent() -> None:
     assert first == second
     assert first.url == "https://x.atlassian.net/browse/SUP-1"
     assert fake.creates == 1
+
+
+async def test_jira_description_keeps_line_breaks_as_valid_adf() -> None:
+    fake = FakeJira()
+    port = JiraTicketPort(
+        httpx.AsyncClient(transport=httpx.MockTransport(fake)), "https://x.atlassian.net", JIRA
+    )
+
+    await port.ensure_ticket(replace(DRAFT, description="Summary\n\nName: Ana\n\nEmail: a@x.io"))
+    await port.ensure_ticket(
+        replace(
+            DRAFT, correlation_key="relay-acme-case_2", description="Name: Ana\nEmail: a@x.io\n"
+        )
+    )
+
+    paragraphs = fake.descriptions["SUP-1"]["content"]
+    assert [[n.get("text") for n in p["content"]] for p in paragraphs] == [
+        ["Summary"],
+        ["Name: Ana"],
+        ["Email: a@x.io"],
+    ]
+    assert fake.descriptions["SUP-2"]["content"][0]["content"] == [
+        {"type": "text", "text": "Name: Ana"},
+        {"type": "hardBreak"},
+        {"type": "text", "text": "Email: a@x.io"},
+        {"type": "hardBreak"},
+    ]
 
 
 class FakeServiceNow:
