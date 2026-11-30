@@ -1,6 +1,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from typing import Any
 
 import httpx
 import pytest
@@ -25,7 +26,7 @@ SECRET = "client-secret-value"
 class FakeJira:
     def __init__(self) -> None:
         self.issues: dict[str, list[str]] = {}
-        self.descriptions: dict[str, dict[str, object]] = {}
+        self.descriptions: dict[str, Any] = {}
         self.creates = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
