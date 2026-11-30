@@ -151,20 +151,21 @@ def heartbeat_check(db):
     started = state(db, 'watchdog_started')
     # Daily generation has a 26-hour grace; old five-minute settings must not alert all day.
     threshold = max(93600, int(os.getenv('WORKFLOW_HEARTBEAT_SECONDS', '93600')))
-    if not started or (instant - datetime.fromisoformat(started['at'])).total_seconds() < threshold:
+    if not started:
         return
     with db.connect() as connection:
-        rows = connection.execute("SELECT data FROM events WHERE run_id LIKE 'n8n:%' ORDER BY id DESC LIMIT 2000").fetchall()
-    events = [json.loads(row[0]) for row in rows]
-    # Publication is conditional; inspect_runs monitors campaign failures/deadlines.
-    for operation in ('Generate daily campaign',):
-        latest = next((e for e in events if e.get('operation') == operation and e['kind'].startswith('n8n_execution_')), None)
-        key = 'heartbeat:' + operation
-        if not latest or (instant - datetime.fromisoformat(latest['at'])).total_seconds() > threshold:
-            notifications.incident(db, key, 'Workflow heartbeat missing: ' + operation,
-                'No recent workflow outcome was received. Check n8n uptime, schedule activation and the shared API credential.')
-        else:
-            notifications.resolve(db, key, 'Workflow outcomes are arriving again.')
+        row = connection.execute("SELECT data FROM events WHERE run_id LIKE 'n8n:%' "
+            "AND json_extract(data, '$.operation') = ? "
+            "AND json_extract(data, '$.kind') LIKE 'n8n_execution_%' ORDER BY id DESC LIMIT 1",
+            ('Generate daily campaign',)).fetchone()
+    latest = json.loads(row[0]) if row else started
+    key = 'heartbeat:Generate daily campaign'
+    if (instant - datetime.fromisoformat(latest['at'])).total_seconds() > threshold:
+        notifications.incident(db, key, 'Daily schedule has no recent execution',
+            'No daily generation execution was observed before the heartbeat deadline. '
+            'Check n8n workflow activation, registered triggers and the shared API credential.')
+    else:
+        notifications.resolve(db, key, 'Daily workflow execution evidence is current.')
 
 
 def tick(db):
@@ -185,7 +186,8 @@ def tick(db):
 
 
 def loop(stop, db):
-    save(db, 'watchdog_started', {'at': now()})
+    if state(db, 'watchdog_started') is None:
+        save(db, 'watchdog_started', {'at': now()})
     while not stop.is_set():
         try:
             tick(db)

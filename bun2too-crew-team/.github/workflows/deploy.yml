@@ -14,6 +14,7 @@ on:
           - import-state
           - inspect-publishing
           - resume-publishing
+          - inspect-schedules
       recovery_environment:
         description: Existing environment for manual publishing inspection or billing recovery
         type: choice
@@ -29,7 +30,7 @@ permissions:
 
 jobs:
   validate_publishing_recovery:
-    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["inspect-publishing","resume-publishing"]'), inputs.operation)
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["inspect-publishing","resume-publishing","inspect-schedules"]'), inputs.operation)
     runs-on: ubuntu-latest
     steps:
       - name: Limit production recovery and billing resume to main
@@ -39,7 +40,7 @@ jobs:
           exit 1
 
   publishing_recovery:
-    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["inspect-publishing","resume-publishing"]'), inputs.operation)
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["inspect-publishing","resume-publishing","inspect-schedules"]'), inputs.operation)
     needs: validate_publishing_recovery
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,8 +56,22 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify operator recovery safeguards offline
-        run: python3 -m unittest discover -s tests -p test_recover_marketing.py -v
+        run: |
+          python3 -m unittest discover -s tests -p test_recover_marketing.py -v
+          python3 -m unittest discover -s tests -p test_inspect_schedules.py -v
+      - name: Inspect n8n schedule state and classified provider logs
+        if: inputs.operation == 'inspect-schedules'
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.recovery_environment }}
+          N8N_BASE_URL: ${{ vars.N8N_BASE_URL }}
+          N8N_API_KEY: ${{ secrets.N8N_API_KEY }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+          N8N_SERVICE_ID: ${{ vars.N8N_SERVICE_ID }}
+        run: python3 -m scripts.inspect_schedules
       - name: Inspect publishing or explicitly resume a repaired billing pause
+        if: inputs.operation != 'inspect-schedules'
         env:
           RECOVERY_ACTION: ${{ inputs.operation == 'resume-publishing' && 'resume' || 'inspect' }}
           CREWAI_BASE_URL: ${{ vars.CREWAI_BASE_URL }}
@@ -65,13 +80,14 @@ jobs:
           N8N_API_KEY: ${{ secrets.N8N_API_KEY }}
         run: python3 scripts/recover_marketing.py "$RECOVERY_ACTION"
       - name: Verify Facebook delivery and current research without generating or publishing
+        if: inputs.operation != 'inspect-schedules'
         env:
           CREWAI_BASE_URL: ${{ vars.CREWAI_BASE_URL }}
           MARKETING_API_KEY: ${{ secrets.MARKETING_API_KEY }}
         run: python3 scripts/check_marketing_runtime.py
 
   verify:
-    if: ${{ !contains(fromJSON('["inspect-publishing","resume-publishing"]'), inputs.operation) && (github.event_name == 'pull_request' || github.ref_name == 'dev' || github.ref_name == 'main' || (github.ref_name == 'qa' && inputs.operation != 'import-state')) }}
+    if: ${{ !contains(fromJSON('["inspect-publishing","resume-publishing","inspect-schedules"]'), inputs.operation) && (github.event_name == 'pull_request' || github.ref_name == 'dev' || github.ref_name == 'main' || (github.ref_name == 'qa' && inputs.operation != 'import-state')) }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}

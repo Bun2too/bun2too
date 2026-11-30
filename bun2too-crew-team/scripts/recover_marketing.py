@@ -59,7 +59,7 @@ def run_summary(run):
 
 def clean(value, env):
     # Defense in depth for all selected strings; never serialize raw API responses.
-    secrets = [env.get(key) for key in ('MARKETING_API_KEY', 'N8N_API_KEY') if env.get(key)]
+    secrets = [env.get(key) for key in ('MARKETING_API_KEY', 'N8N_API_KEY', 'RAILWAY_API_TOKEN') if env.get(key)]
     if isinstance(value, str):
         for secret in secrets:
             value = value.replace(secret, '[REDACTED]')
