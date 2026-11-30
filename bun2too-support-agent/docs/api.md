@@ -65,7 +65,7 @@ curl -sS -X POST "$RELAY/v1/intake" \
 | `channel`  | yes      | `web_widget`, `a2a`, `email`, `marketplace` or `retail`                                                                                                                                       |
 | `message`  | yes      | 1–8000 characters after trimming                                                                                                                                                              |
 | `subject`  | no       | 1–300 characters                                                                                                                                                                              |
-| `customer` | no       | Any of `id`, `email`, `name`, `locale`. Self-reported, so never treat it as proof of identity                                                                                                 |
+| `customer` | no       | Any of `id`, `email`, `name`, `locale`. Self-reported, so never treat it as proof of identity. Copied with `subject` and the original `message` into both tickets so support can reply; never sent to traces. |
 | `metadata` | no       | String map. Keys up to 64 characters, values up to 500. Validated but **not stored yet**: it is not returned on the case or its events. Keep your own mapping from your reference to `caseId` |
 
 Unknown fields are rejected with `422 invalid_intake` and an `issues` list.

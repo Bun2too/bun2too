@@ -150,6 +150,12 @@ def test_customer_text_stays_in_the_process_by_default(probe: dict[str, Any]) ->
     assert "hello" not in raw
 
 
+def test_customer_details_stay_in_the_process(probe: dict[str, Any]) -> None:
+    raw = "".join(post["raw"] for post in probe["posts"])
+    assert "probe.customer@example.com" not in raw
+    assert "Probe Customer" not in raw
+
+
 def test_a_failed_run_exports_its_error_class_but_not_its_message(
     probe: dict[str, Any],
 ) -> None:

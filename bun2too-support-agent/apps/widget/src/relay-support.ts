@@ -22,13 +22,18 @@ template.innerHTML = `
     display: block; font: 15px/1.5 system-ui, sans-serif; color: var(--relay-ink); }
   form { display: grid; gap: 10px; padding: 16px; background: var(--relay-surface); border-radius: 12px; }
   label { font-weight: 600; }
+  input, textarea { padding: 10px; border: 1px solid #c9ccbd; border-radius: 8px; font: inherit; }
   textarea { min-height: 96px; padding: 10px; border: 1px solid #c9ccbd; border-radius: 8px; font: inherit; resize: vertical; }
   button { justify-self: start; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--relay-primary); color: var(--relay-accent); font: inherit; font-weight: 600; cursor: pointer; }
-  button:focus-visible, textarea:focus-visible { outline: 3px solid var(--relay-accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--relay-accent); outline-offset: 2px; }
   button[disabled] { opacity: .6; cursor: progress; }
   [role="status"] { white-space: pre-wrap; }
 </style>
 <form part="form">
+  <label for="relay-name">Your name</label>
+  <input id="relay-name" name="name" autocomplete="name" maxlength="200">
+  <label for="relay-email">Email, so our team can reply</label>
+  <input id="relay-email" name="email" type="email" autocomplete="email" maxlength="254">
   <label for="relay-message">How can we help?</label>
   <textarea id="relay-message" name="message" required maxlength="8000"></textarea>
   <button type="submit">Send</button>
@@ -63,7 +68,11 @@ export class RelaySupport extends HTMLElement {
       const created = await fetch(new URL("/v1/intake", endpoint), {
         method: "POST",
         headers: { ...headers, "idempotency-key": crypto.randomUUID() },
-        body: JSON.stringify({ channel: "web_widget", message: textarea.value }),
+        body: JSON.stringify({
+          channel: "web_widget",
+          message: textarea.value,
+          ...customerFields(root),
+        }),
       });
       if (!created.ok) throw new Error(`intake failed: ${created.status}`);
       const { caseId } = (await created.json()) as { caseId: string };
@@ -103,3 +112,13 @@ export class RelaySupport extends HTMLElement {
 }
 
 if (!customElements.get("relay-support")) customElements.define("relay-support", RelaySupport);
+
+/** The name and email the visitor chose to give, so the ticket says who asked. */
+function customerFields(root: ShadowRoot): { customer?: Record<string, string> } {
+  const customer: Record<string, string> = {};
+  for (const field of ["name", "email"]) {
+    const value = root.querySelector<HTMLInputElement>(`#relay-${field}`)?.value.trim();
+    if (value) customer[field] = value;
+  }
+  return Object.keys(customer).length ? { customer } : {};
+}

@@ -13,7 +13,14 @@ from relay_agents.connectors.ports import (
     TicketWriteError,
     correlation_key,
 )
-from relay_agents.contracts import Classification, IntakeRequest, Intent, Resolution, TicketRef
+from relay_agents.contracts import (
+    Case,
+    Classification,
+    IntakeRequest,
+    Intent,
+    Resolution,
+    TicketRef,
+)
 from relay_agents.policy import Decision, assess
 from relay_agents.specialists.base import Specialist, SpecialistContext, SpecialistResult
 from relay_agents.store import CaseNotFound, CaseStore
@@ -87,10 +94,7 @@ async def open_tickets(state: GraphState, deps: Deps) -> dict[str, Any]:
     draft = TicketDraft(
         correlation_key=correlation_key(case.tenant, case.id),
         title=f"[{c.severity}] {c.summary}",
-        description=(
-            f"{c.summary}\n\nRelay case: {case.id}\nTrace: {case.trace_id}\n"
-            f"Channel: {case.channel}\nIntent: {c.intent}\nSentiment: {c.sentiment}"
-        ),
+        description=ticket_description(case, c, await deps.store.intake(case.id)),
         severity=c.severity,
         labels=(f"intent-{c.intent}",),
     )
@@ -109,6 +113,32 @@ async def open_tickets(state: GraphState, deps: Deps) -> dict[str, Any]:
         tickets=refs,
     )
     return {}
+
+
+def ticket_description(case: Case, c: Classification, intake: IntakeRequest) -> str:
+    """What a person needs to work the ticket without opening Relay: who asked, their
+    own words, and the case and trace that lead back to it."""
+    who = intake.customer
+    lines = [
+        c.summary,
+        "",
+        "Customer",
+        f"Name: {who.name or 'not given'}",
+        f"Email: {who.email or 'not given'}",
+        f"Customer ID: {who.id or 'not given'}",
+        *([f"Locale: {who.locale}"] if who.locale else []),
+        "",
+        *([f"Subject: {intake.subject}"] if intake.subject else []),
+        "Original message:",
+        intake.message,
+        "",
+        f"Relay case: {case.id}",
+        f"Trace: {case.trace_id}",
+        f"Channel: {case.channel}",
+        f"Intent: {c.intent}",
+        f"Sentiment: {c.sentiment}",
+    ]
+    return "\n".join(lines)
 
 
 async def run_specialist(state: GraphState, deps: Deps) -> dict[str, Any]:
