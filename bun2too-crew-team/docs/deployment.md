@@ -45,12 +45,13 @@ Service IDs can be shared across Railway environments in one project; environmen
 
 ### 3. GitHub Environment secrets — individual entries
 
-Create these **eight base entries** for the full MVP including Datadog and pipeline-managed runtime configuration. Insights settings are additional keys inside `MARKETING_RUNTIME_CONFIG`, not additional standalone GitHub secrets. The two `*_RUNTIME_CONFIG` entries contain JSON objects, not file paths.
+Create these **nine base entries** for the full MVP including Datadog and pipeline-managed runtime configuration. Insights settings are additional keys inside `MARKETING_RUNTIME_CONFIG`, not additional standalone GitHub secrets. The two `*_RUNTIME_CONFIG` entries contain JSON objects, not file paths.
 
 | Secret name | Exact contents | Used by |
 | --- | --- | --- |
 | `TF_API_TOKEN` | HCP team token or permitted user token with workspace read, state read/write and lock/unlock access | Terraform backend/preflight; HCP workspace must use **Local** execution mode |
-| `RAILWAY_API_TOKEN` | Railway account/workspace API token with access to the project/environment | Railway API, Terraform provider and CLI upload; Terraform receives it through its explicit token input |
+| `RAILWAY_API_TOKEN` | Railway account/workspace token with access to the project/environment | Terraform provider, Railway CLI upload and post-apply configuration readback |
+| `RAILWAY_PROJECT_TOKEN` | Project-scoped Railway token for the selected environment, with read access to project token scope and the two service instances | Read-only preflight checks; sent only with the `Project-Access-Token` header |
 | `POSTGRES_PASSWORD` | Correct password for this environment; different in QA | Postgres Terraform variable and configuration readback |
 | `MARKETING_API_KEY` | A long random secret **you generate**; CI injects it into both the CrewAI runtime map and the encrypted n8n Header Auth credential | Deployed API authentication and post-deployment readiness check |
 | `N8N_API_KEY` | Management API key created in the target n8n account, with access to list/read/create/update/activate the managed workflows | Install and verify n8n workflows; **not** used to authenticate CrewAI calls |
@@ -279,23 +280,14 @@ Production Terraform owns the shared project/service definitions. QA Terraform o
 
 ## Pipeline API calls and preflight diagnostics
 
-The preflight makes exactly two requests, in order, stopping at the first failure:
+Before Terraform, the preflight checks branch/environment mapping, the HCP workspace, the Railway project-token scope, and both scheduled-work service settings. It stops at the first failure:
 
 1. `GET https://app.terraform.io/api/v2/organizations/{TF_CLOUD_ORGANIZATION}/workspaces/{TF_WORKSPACE}` with `Authorization: Bearer $TF_API_TOKEN`. For production this is `https://app.terraform.io/api/v2/organizations/Bun2tooinc/workspaces/code-monkey-army`. It requires `data.attributes.execution-mode` to be `local`.
-2. `POST https://backboard.railway.com/graphql/v2` with `Authorization: Bearer $RAILWAY_API_TOKEN` and `Content-Type: application/json`. The exact body for the configured project is:
+2. `POST https://backboard.railway.com/graphql/v2` with `Project-Access-Token: $RAILWAY_PROJECT_TOKEN` and `Content-Type: application/json`. It reads `projectToken { projectId environmentId }` and requires both IDs to match the selected GitHub environment. It then reads `serviceInstance(serviceId, environmentId) { serviceName sleepApplication }` for the configured `crewai-microservice` and `n8n-orchestrator` IDs. Both names must match, and `sleepApplication` must be the boolean `false`; missing, null or unreadable values fail closed. These reads are only preflight checks: they do not change Serverless settings or restart policy. Railway requires project tokens to use `Project-Access-Token`; bearer auth is for account/workspace and OAuth tokens ([Railway API authentication](https://docs.railway.com/integrations/api)). Serverless sleep is applied when a container is created, so changing its setting requires a subsequent deployment to affect a running container ([Railway Serverless](https://docs.railway.com/deployments/serverless)).
 
-   ```json
-   {
-     "query": "query($id: String!) { project(id: $id) { environments { edges { node { id name } } } services { edges { node { id } } } } }",
-     "variables": {"id": "f5a4899e-a958-4353-b6a3-99a57b80ebad"}
-   }
-   ```
-
-HTTP success alone is insufficient: Railway must return a project with no GraphQL errors, the selected environment ID must have exactly the name `production` or `qa`, and both distinct service IDs must belong to that project. Before either request, the script checks branch/environment mapping and the configured workspace name and required nonempty inputs. `POSTGRES_PASSWORD` is only checked for presence during preflight; it is not sent to either API.
+The project token is a separate secret from the account/workspace token. Terraform provider operations, Railway CLI deployment, and Postgres readback continue using `RAILWAY_API_TOKEN`; the provider requires its documented resource access ([provider authentication](https://registry.terraform.io/providers/terraform-community-providers/railway/0.6.2/docs)). The preflight never sends `POSTGRES_PASSWORD` to either API.
 
 The HCP workspace GET does **not** require an organization token. A team token can access workspaces granted to its team; a user token inherits the user's permissions, subject to organization policy. Use a team token with access to the selected workspace and state read/write plus locking permissions for this Local execution workflow. An organization token succeeding where a team token failed does not establish that the endpoint requires an organization token. Organization tokens are intended for administrative setup, and cannot start remote runs or create configuration versions. See [HCP token types](https://developer.hashicorp.com/terraform/cloud-docs/users-teams-organizations/api-tokens) and [workspace permissions](https://developer.hashicorp.com/terraform/cloud-docs/users-teams-organizations/permissions/workspace).
-
-Railway must use an account/workspace token here. Project tokens use a different header (`Project-Access-Token`) and are not supported by this script's bearer authentication. See [Railway API authentication](https://docs.railway.com/integrations/api).
 
 Later pipeline operations are separate from these two checks:
 
@@ -308,7 +300,7 @@ Later pipeline operations are separate from these two checks:
 
 The updated workflow logs `Deployment checkout: <commit>` and `Deployment diagnostics v3`, then a `Checking`/`Passed` line for each API check. Failures identify the operation and HTTP status, network/JSON failure, missing schema field, or failed validation without logging tokens or response bodies. If these markers are absent, the run is using an older workflow/script. Re-running an older GitHub Actions run uses its original revision; deploy a commit containing these changes on the intended branch.
 
-To reproduce the exact production preflight locally, set `TF_API_TOKEN`, `RAILWAY_API_TOKEN`, and `POSTGRES_PASSWORD` to the same values as the GitHub **production environment** secrets, then run from the repository root:
+To reproduce the exact production preflight locally, set `TF_API_TOKEN`, `RAILWAY_API_TOKEN`, `RAILWAY_PROJECT_TOKEN`, and `POSTGRES_PASSWORD` to the same values as the GitHub **production environment** secrets, then run from the repository root:
 
 ```sh
 GITHUB_REF_NAME=main \
@@ -401,15 +393,15 @@ References: [HCP configuration/state migration](https://developer.hashicorp.com/
 
 ## Reading deployment traces
 
-Each run records the commit, run ID/attempt, branch, selected environment, HCP organization/workspace, and Railway target IDs. Credential diagnostics report presence only. Preflight logs contain UTC timestamps, API method/URL, authentication scheme with a redacted token, the read-only GraphQL query and allowlisted target arguments, HTTP status, request duration, and validation results. HCP mode/inheritance and Railway environment/service matches are reported explicitly. Raw response bodies, GraphQL error messages, Postgres variable values, and Terraform state contents are excluded.
+Each run records the commit, run ID/attempt, branch, selected environment, HCP organization/workspace, and Railway target IDs. Credential diagnostics report presence only. Preflight logs contain UTC timestamps, API method/URL, authentication scheme with a redacted token, the read-only GraphQL query and allowlisted target arguments, HTTP status, request duration, and validation results. HCP mode/inheritance, Railway project/environment token scope, and scheduled-service sleep settings are reported using safe identifiers and booleans only. Raw response bodies, GraphQL error messages, Postgres variable values, and Terraform state contents are excluded.
 
 Pipeline shell commands run through `scripts/run_deployment_step.py`, which logs the command, working directory, start time, duration, and exit code while preserving the command's failure status. Normal tool output remains in GitHub's masked step logs. Terraform, Node, and Railway CLI versions are recorded. Terraform state-list output is captured privately by the state preparation script; missing required addresses are named on failure. Third-party setup actions retain their standard GitHub step logs. No shell `set -x`, environment dump, or Terraform provider debug logging is enabled.
 
 Open the GitHub Actions run's job steps for detailed output; the run summary lists command outcomes and the final job status even after an earlier failure (subject to runner availability). These traces apply to runs using the updated commit; they cannot add detail retroactively to old runs. Provider/CLI internal HTTP traffic is not captured by this wrapper.
 
-### Railway HTTP 403 despite a successful local request
+### Railway API token/header mismatch
 
-A 403 occurs before the script can validate Railway's environment/service response. It does not by itself prove an invalid token. Compare the exact GraphQL query/project ID and authentication header with the successful request. This script uses `Authorization: Bearer` for an account/workspace token; a Postman request using `Project-Access-Token` is a different authentication mechanism. Also ensure the production GitHub environment secret matches the locally tested credential.
+A Railway project token must use `Project-Access-Token`; account/workspace and OAuth tokens use `Authorization: Bearer`. Do not retry the same token under a different header and infer its type from a generic GraphQL `200`: inspect the response's GraphQL `errors` as Railway recommends. Ensure the `RAILWAY_PROJECT_TOKEN` in each GitHub environment is scoped to the matching project/environment. The Terraform provider continues using the separate `RAILWAY_API_TOKEN` account/workspace credential.
 
 Requests now send `Accept: application/json` and the explicit user agent `crew-team-deployment-preflight/1.0`. This removes reliance on Python's default user agent; it is not a confirmed fix for a particular 403. Response logs include only allowlisted headers: content type, server, Cloudflare ray/mitigation headers, request ID, and retry-after. An HTML response or challenge header helps investigate a gateway rejection. A Cloudflare server/ray header alone does not prove Cloudflare blocked the request. Use the timestamp and request ID when investigating with Railway support. Cookies, raw bodies and tokens remain excluded.
 

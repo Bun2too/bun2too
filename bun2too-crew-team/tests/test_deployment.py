@@ -12,18 +12,25 @@ class DeploymentChecks(unittest.TestCase):
         target = 'production' if branch == 'main' else 'qa'
         return dict(GITHUB_REF_NAME=branch, DEPLOY_ENVIRONMENT=target,
                     TF_WORKSPACE='bun2too-' + target, TF_CLOUD_ORGANIZATION='example',
-                    RAILWAY_API_TOKEN='test-token', TF_API_TOKEN='test-hcp',
+                    RAILWAY_API_TOKEN='test-token', RAILWAY_PROJECT_TOKEN='test-project-token', TF_API_TOKEN='test-hcp',
                     POSTGRES_PASSWORD='test-password', RAILWAY_PROJECT_ID='project',
                     RAILWAY_ENVIRONMENT_ID=target, POSTGRES_SERVICE_ID='postgres',
-                    CREWAI_SERVICE_ID='crewai')
+                    CREWAI_SERVICE_ID='crewai', N8N_SERVICE_ID='n8n')
 
     def request(self, url, token, payload=None):
         if 'app.terraform.io' in url:
             return {'data': {'attributes': {'execution-mode': 'local'}}}
-        return {'data': {'project': {
-            'environments': {'edges': [{'node': {'id': name, 'name': name}} for name in ['production', 'qa']]},
-            'services': {'edges': [{'node': {'id': name}} for name in ['postgres', 'crewai']]},
-        }}}
+        query = payload['query']
+        if 'projectToken' in query:
+            return {'data': {'projectToken': {
+                'projectId': 'project', 'environmentId': getattr(self, 'requested_environment', 'qa')}}}
+        if 'serviceInstance' in query:
+            service_id = payload['variables']['serviceId']
+            return {'data': {'serviceInstance': {
+                'serviceName': {'crewai': 'crewai-microservice', 'n8n': 'n8n-orchestrator'}.get(service_id),
+                'sleepApplication': False,
+            }}}
+        return {'data': {}}
 
     def test_http_errors_identify_api_and_status_without_secrets(self):
         for provider in ['HCP', 'Railway']:
@@ -87,6 +94,16 @@ class DeploymentChecks(unittest.TestCase):
             self.assertEqual(request.get_header('Authorization'), 'Bearer test-token')
             self.assertEqual(json.loads(request.data), payload)
 
+    def test_railway_project_token_uses_project_access_header(self):
+        from scripts.check_deployment import request_railway_json
+        response = io.StringIO('{"data": {}}')
+        with patch('scripts.check_deployment.urlopen', return_value=response) as open_url:
+            request_railway_json('https://backboard.railway.com/graphql/v2', 'test-token',
+                                 {'query': 'query { projectToken { projectId } }'})
+            request = open_url.call_args.args[0]
+            self.assertEqual(request.get_header('Project-access-token'), 'test-token')
+            self.assertIsNone(request.get_header('Authorization'))
+
     def test_transport_trace_excludes_credentials_and_response_body(self):
         output = io.StringIO()
         response = io.StringIO('{"data": {"password": "response-secret"}}')
@@ -132,11 +149,14 @@ class DeploymentChecks(unittest.TestCase):
 
     def test_both_branches(self):
         for branch in ['main', 'qa']:
-            check(self.env(branch), self.request)
+            env = self.env(branch)
+            self.requested_environment = env['RAILWAY_ENVIRONMENT_ID']
+            check(env, self.request)
 
     def test_qa_cannot_target_production(self):
         env = self.env()
         env['RAILWAY_ENVIRONMENT_ID'] = 'production'
+        self.requested_environment = 'qa'
         with self.assertRaisesRegex(ValueError, 'does not match'):
             check(env, self.request)
 
@@ -153,6 +173,7 @@ class DeploymentChecks(unittest.TestCase):
                                   ('qa', 'code-monkey-army-qa'),
                                   ('main', 'another-app-production-us-east-1')]:
             env = self.env(branch)
+            self.requested_environment = env['RAILWAY_ENVIRONMENT_ID']
             env['TF_WORKSPACE'] = workspace
             calls = []
 
@@ -173,8 +194,42 @@ class DeploymentChecks(unittest.TestCase):
     def test_foreign_service(self):
         env = self.env()
         env['CREWAI_SERVICE_ID'] = 'other-project-service'
-        with self.assertRaisesRegex(ValueError, 'do not belong'):
+        with self.assertRaisesRegex(ValueError, 'unexpected service'):
             check(env, self.request)
+
+    def test_scheduled_services_must_not_have_serverless_sleep_enabled(self):
+        env = self.env()
+
+        def sleeping_service(url, token, payload=None):
+            if 'app.terraform.io' in url:
+                return self.request(url, token, payload)
+            if 'projectToken' in payload['query']:
+                return {'data': {'projectToken': {
+                    'projectId': 'project', 'environmentId': 'qa'}}}
+            service_id = payload['variables']['serviceId']
+            return {'data': {'serviceInstance': {
+                'serviceName': {'crewai': 'crewai-microservice', 'n8n': 'n8n-orchestrator'}[service_id],
+                'sleepApplication': service_id == 'n8n'}}}
+
+        with self.assertRaisesRegex(ValueError, 'n8n-orchestrator.*sleepApplication=true'):
+            check(env, sleeping_service)
+
+    def test_scheduled_services_fail_closed_when_sleep_setting_is_unavailable(self):
+        env = self.env()
+
+        def unavailable_setting(url, token, payload=None):
+            if 'app.terraform.io' in url:
+                return self.request(url, token, payload)
+            if 'projectToken' in payload['query']:
+                return {'data': {'projectToken': {
+                    'projectId': 'project', 'environmentId': 'qa'}}}
+            service_id = payload['variables']['serviceId']
+            if service_id == 'crewai':
+                return {'data': {'serviceInstance': {'serviceName': 'crewai-microservice', 'sleepApplication': False}}}
+            return {'data': {'serviceInstance': {'serviceName': 'n8n-orchestrator'}}}
+
+        with self.assertRaisesRegex(ValueError, 'sleepApplication.*unavailable'):
+            check(env, unavailable_setting)
 
     def test_execution_mode_diagnostics(self):
         for mode in ['remote', 'agent', None, 'sensitive-response']:

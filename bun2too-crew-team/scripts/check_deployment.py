@@ -20,10 +20,10 @@ def trace_context(env):
     names = ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_SHA', 'GITHUB_REF_NAME',
              'DEPLOY_ENVIRONMENT', 'TF_CLOUD_ORGANIZATION', 'TF_WORKSPACE',
              'RAILWAY_PROJECT_ID', 'RAILWAY_ENVIRONMENT_ID', 'POSTGRES_SERVICE_ID',
-             'CREWAI_SERVICE_ID')
+             'CREWAI_SERVICE_ID', 'N8N_SERVICE_ID')
     trace('Deployment context', **{name: env.get(name) for name in names})
     trace('Credential presence', **{name: bool(env.get(name, '').strip()) for name in
-                                  ('TF_API_TOKEN', 'RAILWAY_API_TOKEN', 'POSTGRES_PASSWORD')})
+                                  ('TF_API_TOKEN', 'RAILWAY_API_TOKEN', 'RAILWAY_PROJECT_TOKEN', 'POSTGRES_PASSWORD')})
 
 
 @contextmanager
@@ -79,10 +79,11 @@ def response_metadata(headers, token):
     return result
 
 
-def request_json(url, token, payload=None):
+def request_json(url, token, payload=None, *, token_header="Authorization", bearer=True):
     data = None if payload is None else json.dumps(payload).encode()
+    token_value = "Bearer " + token if bearer else token
     request = Request(url, data=data, headers={
-        "Authorization": "Bearer " + token,
+        token_header: token_value,
         "Content-Type": "application/json",
         "Accept": "application/json",
         "User-Agent": API_USER_AGENT,
@@ -93,7 +94,7 @@ def request_json(url, token, payload=None):
         details['variables'] = {key: value for key, value in payload.get('variables', {}).items()
                                 if key in ('id', 'projectId', 'environmentId', 'serviceId')}
     trace('API request', method=request.get_method(), url=url, timeout_seconds=30,
-          authentication='Bearer [REDACTED]', user_agent=API_USER_AGENT, **details)
+          authentication=f'{token_header}: [REDACTED]', user_agent=API_USER_AGENT, **details)
     started = time.monotonic()
     try:
         with urlopen(request, timeout=30) as response:
@@ -117,21 +118,30 @@ def request_json(url, token, payload=None):
         raise
 
 
-def check(env, request=request_json):
+def request_railway_json(url, token, payload=None):
+    """Use the project-scoped token header documented by Railway."""
+    return request_json(url, token, payload, token_header="Project-Access-Token", bearer=False)
+
+
+def check(env, request=None):
+    # Tests can inject one fake transport for all providers. Production uses
+    # HCP's bearer token and Railway's project-scoped token header separately.
+    hcp_request = request or request_json
+    railway_request = request or request_railway_json
     expected = {"main": "production", "qa": "qa"}.get(env.get("GITHUB_REF_NAME"))
     if not expected or env.get("DEPLOY_ENVIRONMENT") != expected:
         raise ValueError("Branch/environment mapping is invalid")
-    required = ["RAILWAY_API_TOKEN", "POSTGRES_PASSWORD", "TF_API_TOKEN",
+    required = ["RAILWAY_API_TOKEN", "RAILWAY_PROJECT_TOKEN", "POSTGRES_PASSWORD", "TF_API_TOKEN",
                 "TF_CLOUD_ORGANIZATION", "RAILWAY_PROJECT_ID", "RAILWAY_ENVIRONMENT_ID",
-                "POSTGRES_SERVICE_ID", "CREWAI_SERVICE_ID", "TF_WORKSPACE"]
+                "POSTGRES_SERVICE_ID", "CREWAI_SERVICE_ID", "N8N_SERVICE_ID", "TF_WORKSPACE"]
     for name in required:
         if not env.get(name, "").strip():
             raise ValueError(f"Missing {name}; configure it in the selected GitHub environment")
     org = quote(env["TF_CLOUD_ORGANIZATION"], safe="")
     workspace = quote(env["TF_WORKSPACE"], safe="")
     with api_check(f"HCP workspace GET /api/v2/organizations/{org}/workspaces/{workspace}"):
-        hcp = request(f"https://app.terraform.io/api/v2/organizations/{org}/workspaces/{workspace}",
-                      env["TF_API_TOKEN"])
+        hcp = hcp_request(f"https://app.terraform.io/api/v2/organizations/{org}/workspaces/{workspace}",
+                          env["TF_API_TOKEN"])
         attributes = hcp["data"]["attributes"]
         mode = attributes["execution-mode"]
         # Only emit known enum/boolean values, never arbitrary API response content.
@@ -147,32 +157,60 @@ def check(env, request=request_json):
                 "Set the HCP workspace execution mode to Local; GitHub runs Terraform. "
                 f"Verify the saved workspace setting at https://app.terraform.io/app/{org}"
                 f"/workspaces/{workspace}/settings/general and compare a fresh API read.")
-    with api_check("Railway project lookup POST https://backboard.railway.com/graphql/v2"):
-        result = request("https://backboard.railway.com/graphql/v2", env["RAILWAY_API_TOKEN"], {
-            "query": "query($id: String!) { project(id: $id) { environments { edges { node { id name } } } services { edges { node { id } } } } }",
-            "variables": {"id": env["RAILWAY_PROJECT_ID"]},
+    railway_url = "https://backboard.railway.com/graphql/v2"
+    with api_check("Railway project token scope lookup POST https://backboard.railway.com/graphql/v2"):
+        result = railway_request(railway_url, env["RAILWAY_PROJECT_TOKEN"], {
+            "query": "query { projectToken { projectId environmentId } }",
         })
-        if result.get("errors") or not result.get("data", {}).get("project"):
-            raise ValueError("Railway project lookup failed; check the token and project ID")
-        project = result["data"]["project"]
-        environments = {e["node"]["id"]: e["node"]["name"] for e in project["environments"]["edges"]}
-        trace('Railway environment validation', expected_name=expected,
-              selected_id=env["RAILWAY_ENVIRONMENT_ID"],
-              actual_name=environments.get(env["RAILWAY_ENVIRONMENT_ID"]),
-              environment_count=len(environments))
-        if environments.get(env["RAILWAY_ENVIRONMENT_ID"]) != expected:
-            raise ValueError("Railway environment ID does not match the branch's environment in this project")
-        services = {e["node"]["id"] for e in project["services"]["edges"]}
-        trace('Railway service validation', service_count=len(services),
-              postgres_found=env["POSTGRES_SERVICE_ID"] in services,
-              crewai_found=env["CREWAI_SERVICE_ID"] in services)
-        if not {env["POSTGRES_SERVICE_ID"], env["CREWAI_SERVICE_ID"]}.issubset(services):
-            raise ValueError("Service IDs do not belong to the selected Railway project")
-        if env["POSTGRES_SERVICE_ID"] == env["CREWAI_SERVICE_ID"]:
-            raise ValueError("Postgres and CrewAI must target different services")
+        data = result.get("data") or {}
+        scope = data.get("projectToken")
+        if result.get("errors") or not isinstance(scope, dict):
+            raise ValueError("Railway project token scope lookup failed; check the token and project ID")
+        trace('Railway project token scope', expected_environment=expected,
+              project_matches=scope.get("projectId") == env["RAILWAY_PROJECT_ID"],
+              environment_matches=scope.get("environmentId") == env["RAILWAY_ENVIRONMENT_ID"])
+        if scope.get("projectId") != env["RAILWAY_PROJECT_ID"]:
+            raise ValueError("Railway project token does not belong to the configured project")
+        if scope.get("environmentId") != env["RAILWAY_ENVIRONMENT_ID"]:
+            raise ValueError("Railway project token environment does not match the selected branch environment")
+
+    if env["POSTGRES_SERVICE_ID"] in (env["CREWAI_SERVICE_ID"], env["N8N_SERVICE_ID"]):
+        raise ValueError("Postgres, CrewAI and n8n must target different services")
+    if env["CREWAI_SERVICE_ID"] == env["N8N_SERVICE_ID"]:
+        raise ValueError("CrewAI and n8n must target different services")
+
+    scheduled_services = (
+        ("CREWAI_SERVICE_ID", "crewai-microservice"),
+        ("N8N_SERVICE_ID", "n8n-orchestrator"),
+    )
+    for service_id_key, expected_name in scheduled_services:
+        service_id = env[service_id_key]
+        with api_check(f"Railway {expected_name} sleep setting lookup"):
+            result = railway_request(railway_url, env["RAILWAY_PROJECT_TOKEN"], {
+                "query": """query($serviceId: String!, $environmentId: String!) {
+                  serviceInstance(serviceId: $serviceId, environmentId: $environmentId) {
+                    serviceName sleepApplication
+                  }
+                }""",
+                "variables": {"serviceId": service_id,
+                              "environmentId": env["RAILWAY_ENVIRONMENT_ID"]},
+            })
+            data = result.get("data") or {}
+            instance = data.get("serviceInstance")
+            if result.get("errors") or not isinstance(instance, dict):
+                raise ValueError(f"Railway {expected_name} service/environment lookup failed")
+            if instance.get("serviceName") != expected_name:
+                raise ValueError(f"Railway service ID for {expected_name} resolved to an unexpected service")
+            sleeping = instance.get("sleepApplication")
+            if type(sleeping) is not bool:
+                raise ValueError(f"Railway {expected_name} sleepApplication setting is unavailable")
+            trace('Railway scheduled service sleep setting', service=expected_name,
+                  sleep_application=sleeping)
+            if sleeping:
+                raise ValueError(f"Railway {expected_name} has sleepApplication=true; disable Serverless for scheduled work")
 
 
-def check_postgres_variables(env, request=request_json):
+def check_postgres_variables(env, request=None):
     """Verify Railway configuration after apply, without exposing variable values.
 
     This does not establish that a running database has restarted or is healthy.
@@ -181,8 +219,11 @@ def check_postgres_variables(env, request=request_json):
                  "POSTGRES_SERVICE_ID", "POSTGRES_PASSWORD"):
         if not env.get(name, "").strip():
             raise ValueError(f"Missing {name}; cannot verify Postgres configuration")
+    # Post-apply verification uses the account/workspace token used by the
+    # Railway provider; the project token is limited to preflight reads.
+    railway_request = request or request_json
     with api_check("Railway Postgres variables lookup POST https://backboard.railway.com/graphql/v2"):
-        result = request("https://backboard.railway.com/graphql/v2", env["RAILWAY_API_TOKEN"], {
+        result = railway_request("https://backboard.railway.com/graphql/v2", env["RAILWAY_API_TOKEN"], {
             "query": """query($projectId: String!, $environmentId: String!, $serviceId: String!) {
               variablesForServiceDeployment(projectId: $projectId,
                 environmentId: $environmentId, serviceId: $serviceId)

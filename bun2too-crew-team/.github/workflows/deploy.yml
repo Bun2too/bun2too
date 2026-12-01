@@ -221,6 +221,7 @@ jobs:
       RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
       POSTGRES_SERVICE_ID: ${{ vars.POSTGRES_SERVICE_ID }}
       CREWAI_SERVICE_ID: ${{ vars.CREWAI_SERVICE_ID }}
+      N8N_SERVICE_ID: ${{ vars.N8N_SERVICE_ID }}
     steps:
       - name: Checkout Code Repository
         uses: actions/checkout@v6
@@ -256,6 +257,7 @@ jobs:
       - name: Verify environment, credentials and deployment targets
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_TOKEN: ${{ secrets.RAILWAY_PROJECT_TOKEN }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
         run: |
