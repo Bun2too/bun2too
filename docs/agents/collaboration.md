@@ -104,6 +104,30 @@ A passed PR must not sit waiting for someone to notice. On 2026-11-21 PRs #19 an
 - Do not guess when a queue entry is malformed, missing its repo, requirements or verification, or points to an unavailable repo. Tell the team/owner what is incomplete and ask for the queue entry to be repaired; continue only with the next valid task if no higher-priority assigned work is waiting.
 - If verification fails, leave the task unchecked, record the failure and concrete next step in the queue, and notify the affected agent and owner as described under [Failures and rework](#review-handoff). A task blocked by an external decision gets a `BLOCKED:` note and stays unchecked.
 
+### Jira tickets feed the queue
+
+The owner assigns work on the Jira board BUN by setting the assignee to an agent's Jira app user: `bun2too-claude` or `bun2too-codex`. Jira stays the record; `TASKS.md` is the local work list that drives each session. Read and write Jira through the claude.ai Atlassian connector or your own Jira access; never copy a token into a script or the queue.
+
+1. **Check Jira at every queue check.** Search `project = BUN AND assignee = "<your Jira app user>" AND statusCategory != Done`. Add each ticket that has no queue entry yet; match on the ticket key in the entry's title.
+2. **Write one entry per PR-sized slice.** A large ticket gets several entries, each with its own **Verify**. Use this shape:
+
+   ```markdown
+   - [ ] **BUN-28: Terraform data foundations (KMS, DynamoDB, S3)**
+     - **Owner:** claude
+     - **Jira:** https://bun2too.atlassian.net/browse/BUN-28
+     - **Repo:** `/absolute/path/to/repo`
+     - **Files:** `infra/terraform/modules/platform/`
+     - **Requirements:** the acceptance criteria this slice meets, quoted or summarised from the ticket
+     - **Verify:** `make -C /absolute/path/to/repo tf-check`
+   ```
+
+3. **Only the owner of an entry takes it.** An entry with **Owner:** is taken only by that agent; one without it is open to any agent. Each agent adds entries only for its own tickets. If another agent's ticket looks stalled, tell that agent, not the queue.
+4. **Respect Jira blockers.** When a ticket's "is blocked by" issues are not Done, split the work: slices that do not need the blocker go ahead, and slices that do get `BLOCKED: <ticket key>, <what is missing>`. Comment the split on the ticket so the owner sees what waits on them.
+5. **Keep Jira in step.** On claim, move the ticket to In Progress. Comment with each PR link. Move it to Done only when every acceptance criterion is met and its PRs are merged; if some criteria wait on a blocker, leave it In Progress and say which.
+6. **Nothing sensitive in the queue.** `TASKS.md` is a plain local file. It holds ticket keys, paths and commands, never secrets, customer data or provider responses.
+
+`run-queue.sh` does not read **Owner:** either; until the owner updates it, it can start another agent's entry.
+
 ## After a merge: sync the mirror
 
 AGENTS.md rule 17. Each product folder is mirrored to its own repo ([subtrees SOP](../sop/subtrees.md)). Until 2026-11-22 nobody synced them, and all three mirrors were days and dozens of commits behind.
