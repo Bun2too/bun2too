@@ -45,6 +45,7 @@ Define (`/spec`) → Plan (`/plan`, `/to-tickets`) → Build (`/build`, test-fir
 17. **Sync the mirror after a product merge,** with `scripts/sync-mirror.sh <you> <prefix>`. Production mirrors (`bun2too-crew-team`, `bun2too-website`) get `--release` only when the owner says so ([details](docs/agents/collaboration.md#after-a-merge-sync-the-mirror)).
 18. **Use skills selectively.**
     - Pick the smallest workflow that fits, and don't spawn reviewer bundles by default. `de-slop` is for prose, not code.
+    - An incident fix links sanitized failure evidence before any code changes.
     - A failed QA gate pauses new scope in that product until there's an owner-approved fix.
     - Keep at most one process or agent-workflow PR open at a time.
     - Details are in [delivery metrics](docs/agents/daily-agent-delivery-metrics.md).
