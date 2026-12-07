@@ -39,7 +39,7 @@ class LangSmithTests(unittest.TestCase):
         self.assertEqual(creates[1]['parent_run_id'], creates[0]['id'])
         self.assertEqual(creates[2]['parent_run_id'], creates[1]['id'])
         self.assertEqual(creates[2]['run_type'], 'llm')
-        self.assertEqual(creates[0]['address'].id, 'crew-ai-agents')
+        self.assertEqual(creates[0]['address'], {'kind': 'AGENT', 'id': 'crew-ai-agents', 'environment': 'LOCAL'})
         self.assertEqual(updates[0]['outputs']['usage_metadata']['total_tokens'], 14)
         self.assertEqual(updates[0]['error'], 'OperationFailed')
         self.assertIsNone(ls.CURRENT.get())
@@ -93,7 +93,9 @@ class LangSmithTests(unittest.TestCase):
 
     def test_configuration_and_status_are_serializable(self):
         self.assertEqual(ls.status()['configuration'], 'ready')
-        json.dumps(ls.status())
+        self.assertEqual(json.loads(json.dumps(ls.status()))['destination'], {
+            'address': {'kind': 'AGENT', 'id': 'crew-ai-agents', 'environment': 'LOCAL'},
+        })
         with patch.dict(os.environ, LANGSMITH_PROJECT='conflict'):
             self.assertEqual(ls.status()['configuration'], 'invalid')
         with patch.dict(os.environ, LANGSMITH_AGENT_ENVIRONMENT=''):

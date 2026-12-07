@@ -37,4 +37,4 @@ LangSmith export is asynchronous and best effort; failures do not change campaig
 .venv/bin/python scripts/check_langsmith.py --send
 ```
 
-The first command validates configuration locally. The second sends one synthetic parent/child trace, flushes it, and checks that the parent can be read back with a completion timestamp. It does not invoke a model, start campaign workers, create Jira records or publish to Facebook. Authentication/ingestion failures are reported by exception type without printing credentials.
+The first command validates configuration locally. The second sends one synthetic parent/child trace, flushes it, and checks the parent’s completion timestamp through the [SmithDB run retrieval API](https://docs.langchain.com/langsmith/smithdb-sdk-migration-runs#runs-retrieve). The probe resolves the configured project name to a UUID or the configured agent environment to its backing session ID before requesting the run ID and end time. It does not invoke a model, start campaign workers, create Jira records or publish to Facebook. Authentication/ingestion failures are reported by exception type without printing credentials.

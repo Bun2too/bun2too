@@ -36,8 +36,8 @@ def configuration():
             raise ValueError('Configure LANGSMITH_AGENT_ID and a valid LANGSMITH_AGENT_ENVIRONMENT together')
         if project:
             raise ValueError('Use LangSmith agent addressing or project addressing, not both')
-        from langsmith import AgentAddress
-        destination = {'address': AgentAddress(agent, environment)}
+        from langsmith import agent_address
+        destination = {'address': agent_address(agent, environment)}
     else:
         destination = {'project_name': project or 'crew-ai-agents'}
     return endpoint, destination
@@ -64,8 +64,7 @@ def status():
     if enabled():
         try:
             endpoint, destination = configuration()
-            result.update(endpoint=endpoint, destination={key: value.to_api_address() if key == 'address' else value
-                                                        for key, value in destination.items()}, configuration='ready')
+            result.update(endpoint=endpoint, destination=destination, configuration='ready')
         except Exception as exc:
             result.update(configuration='invalid', error=redact(str(exc)))
     return result

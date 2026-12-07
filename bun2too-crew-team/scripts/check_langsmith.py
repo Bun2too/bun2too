@@ -1,10 +1,10 @@
 """Check local LangSmith configuration; --send emits one synthetic trace only."""
 import argparse
+import asyncio
 import json
 import logging
 from pathlib import Path
 import sys
-import time
 
 from dotenv import load_dotenv
 
@@ -13,6 +13,30 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / 'crewai_agents' / '.env')
 
 from crewai_agents.app import langsmith_trace as tracing, otel
+
+
+async def read_back(client, run_id, destination):
+    project_id = None
+    error_type = None
+    for attempt in range(5):
+        try:
+            if project_id is None:
+                if 'address' in destination:
+                    project = await client.sessions.resolve(**destination['address'])
+                    project_id = str(project.session_id)
+                else:
+                    project = await client.aread_project(project_name=destination['project_name'])
+                    project_id = str(project.id)
+            run = await client.runs.retrieve(
+                run_id=run_id, project_id=project_id, selects=['ID', 'END_TIME'],
+            )
+            if run.end_time:
+                return True, None
+        except Exception as exc:
+            error_type = type(exc).__name__
+        if attempt < 4:
+            await asyncio.sleep(1)
+    return False, error_type
 
 
 def main():
@@ -37,17 +61,10 @@ def main():
         tracing.flush()
         if not root_id:
             raise RuntimeError('Trace was not created')
-        error_type = None
-        for attempt in range(5):
-            try:
-                remote = tracing.client().read_run(root_id)
-                if remote.end_time:
-                    print(json.dumps({'status': 'verified', 'trace_id': root_id,
-                                      'destination': status['destination']}))
-                    return 0
-            except Exception as exc:
-                error_type = type(exc).__name__
-            time.sleep(1)
+        verified, error_type = asyncio.run(read_back(tracing.client(), root_id, status['destination']))
+        if verified:
+            print(json.dumps({'status': 'verified', 'trace_id': root_id, 'destination': status['destination']}))
+            return 0
         print(json.dumps({'status': 'not_verified', 'trace_id': root_id, 'error_type': error_type,
                           'export_errors': tracing.HEALTH['export_errors']}))
         return 1
