@@ -45,4 +45,40 @@ The owner holds the coding agents' keys and agent IDs.
 2. **Never put an agent ID or key in a global environment.** That means shell profiles and the `env` block of `~/.claude/settings.json` or Codex's config. Every process an agent starts inherits them: a local Relay or crew-team run would send its traces to the coding agent's agent, or the reverse. Coding agents keep their agent ID and key in their plugin's config file; products read theirs from their own runtime settings.
 3. **All or nothing.** A runtime sets the key, the agent ID and the environment together. Relay refuses to start with only some of them; other products should do the same. Agent addressing excludes any project setting, including the legacy `LANGSMITH_SESSION` and `LANGCHAIN_SESSION`.
 4. **Customer text stays out of traces by default.** Products hide run inputs and outputs by default (`LANGSMITH_HIDE_INPUTS`, `LANGSMITH_HIDE_OUTPUTS`). A product shows them in an environment only after an ADR and the owner say so. Error spans carry the exception's class, never its message.
-5. **Prove it lands.** After setting tracing up, run one real request and find its trace in LangSmith by ID before calling it done.
+5. **Prove it lands.** After setting tracing up, run one real request and find its trace in LangSmith by ID before calling it done ([how](#reading-traces-back)).
+
+## Reading traces back
+
+Use LangSmith's v2 run API (SmithDB) to find a trace, whether by hand or in a script. The older query methods and endpoints stop working on LangSmith Cloud on 31 January 2027. `scripts/check-langsmith-deprecated.sh` fails CI on any of them, and the [migration plan](../specs/langsmith-smithdb-migration.md) lists them all.
+
+Every v2 read needs the project ID that backs the agent environment. Resolve it once:
+
+```bash
+E=https://api.smith.langchain.com
+K=$(jq -r '.api_key' ~/.claude/langsmith.json)   # never echo it
+PROJECT_ID=$(curl -s "$E/api/v1/sessions/resolutions?kind=AGENT&id=<agent-id>&environment=PRODUCTION" \
+  -H "x-api-key: $K" | jq -r '.session_id')
+```
+
+Products in project addressing use `GET $E/api/v2/sessions?name=<project>&page_size=1` and `.items[0].id` instead. A key that reaches more than one workspace also needs `-H "X-Tenant-Id: <workspace-id>"`; without it, v2 answers 403.
+
+Get one run by ID. Only the fields you list in `selects` come back, and just `ID` when you list none:
+
+```bash
+curl -s "$E/api/v2/runs/$RUN_ID?project_id=$PROJECT_ID&selects=ID&selects=NAME&selects=STATUS&selects=END_TIME" \
+  -H "x-api-key: $K"
+```
+
+List recent runs. Set `min_start_time` every time, because the default is the last 24 hours. Pass `next_cursor` back as `cursor` to get the next page:
+
+```bash
+curl -s -X POST "$E/api/v2/runs/query" -H "x-api-key: $K" -H 'content-type: application/json' \
+  -d "$(jq -n --arg p "$PROJECT_ID" --arg t "$(date -u -v-7d +%FT%TZ)" \
+    '{project_ids: [$p], min_start_time: $t, page_size: 20, selects: ["ID", "NAME", "RUN_TYPE", "STATUS", "START_TIME"]}')"
+```
+
+On Linux, `date -u -d '7 days ago' +%FT%TZ` gives the same time.
+
+In code, use the SDK: `langsmith` 0.10.15 or later for Python, 0.8.9 or later for TypeScript. Use `client.sessions.resolve(**agent_address(...))`, then `client.runs.retrieve(...)` and `client.runs.query(...)`. In Python these are async; run them in one `async def` with `asyncio.run()` from a plain script. Never call `read_run`, `list_runs`, `readRun` or `listRuns`.
+
+Reading is safe to do at any time. Do not create, update, share or delete runs while checking.

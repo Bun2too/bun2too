@@ -137,6 +137,17 @@ jobs:
           python3 -m unittest discover -s scripts/metrics -p 'test_*.py'
           python3 -m py_compile scripts/metrics/daily_productivity.py
 
+  langsmith-deprecations:
+    # LangSmith removes its v1 run-read API on 31 Jan 2027 (docs/specs/langsmith-smithdb-migration.md).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fail on deprecated LangSmith calls
+        run: |
+          scripts/check-langsmith-deprecated.sh --self-test
+          scripts/check-langsmith-deprecated.sh
+
   secrets:
     runs-on: ubuntu-latest
     permissions:
@@ -154,7 +165,7 @@ jobs:
   ci:
     # The single required status check for branch protection.
     if: always()
-    needs: [support-agent, support-infra, crew-team, website, agent-ops, secrets]
+    needs: [support-agent, support-infra, crew-team, website, agent-ops, langsmith-deprecations, secrets]
     runs-on: ubuntu-latest
     steps:
       - run: |
