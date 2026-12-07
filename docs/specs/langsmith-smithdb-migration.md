@@ -33,10 +33,10 @@ The search also checked these, which need no change:
 
 SDK versions:
 
-| Package | Where | Current | Latest stable | Guide minimum |
+| Package | Where | Current | Latest stable | Guide minimum (runs / resolve an agent) |
 | ------- | ----- | ------- | ------------- | ------------- |
-| `langsmith` (Python) | crew-team, pinned | 0.14.8 | 0.16.9 | 0.10.15 |
-| `langsmith` (Python) | Relay, transitive | 0.14.17 | 0.16.9 | 0.10.15 |
+| `langsmith` (Python) | crew-team, pinned | 0.14.8 | 0.16.9 | 0.10.15 / 0.14.9 |
+| `langsmith` (Python) | Relay, transitive | 0.14.17 | 0.16.9 | 0.10.15 / 0.14.9 |
 
 In 0.16, `langsmith.AgentAddress` became a `TypedDict` built with `agent_address(id, environment)`, without `.to_api_address()`. crew-team's `langsmith_trace.py` uses both, so its upgrade has to adapt them.
 
@@ -52,7 +52,7 @@ BUN-53 merges first. Until it does, the guard fails on `check_langsmith.py:43`, 
 ## Decisions
 
 1. Two tickets, split by area owner. **Yes.**
-2. Upgrade crew-team to the latest stable `langsmith`, adapting its `AgentAddress` use. If that breaks something unrelated, use the newest version that works, never below 0.10.15, and say why in the PR. **Yes.**
+2. Upgrade crew-team to the latest stable `langsmith`, adapting its `AgentAddress` use. If that breaks something unrelated, use the newest version that works, never below 0.14.9 (needed to resolve the agent's project ID), and say why in the PR. **Yes.**
 3. `check_langsmith.py` is a plain CLI script: put the migrated calls in one `async def` and run it once with `asyncio.run()`. **Yes.**
 4. Leave Relay's transitive `langsmith` alone: it makes no deprecated call. **Yes.**
 5. Testing never writes to LangSmith. The live check reads back an existing run and does not use `check_langsmith.py --send`. **Yes.**
