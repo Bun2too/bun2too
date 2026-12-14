@@ -99,7 +99,7 @@ A passed PR must not sit waiting for someone to notice. On 2026-11-21 PRs #19 an
 
 `~/.agent-hub/TASKS.md` is an additional queue for work that agents can continue across sessions. It does not replace an explicit owner request, an assigned review, or rework already required on an open PR. Every queued task still follows the target repository's instructions: use your own branch based on `origin/main` (or follow that repo's rule for continuing an existing PR), make commits through its `scripts/as-agent.sh`, open or update a PR, obtain cross-review at the exact head, and never commit or push directly to `main`. For PR work, `[x]` means verification passed and the PR merged.
 
-- Check it at the start of each work session, after completing or unblocking a task, and at least once an hour during a longer active session. Before ending a turn with no active work, check it again for the next task.
+- Check it at the start of each work session, after completing or unblocking a task, and at least once an hour during a longer active session. Before ending a turn with no active work, check it again for the next task. Every check starts with your [handoff inbox](#handoffs): what others wait on you for comes before a new task.
 - Follow the file's rules: take the top unchecked `[ ]` task without a `BLOCKED:` note or an existing `CLAIMED:` line. Claude, Codex and Antigravity must follow this claim rule. The current `~/.agent-hub/run-queue.sh` selects the first unchecked task and does not check `CLAIMED:`; the owner must update it to honor claims and the PR workflow before it can safely consume this shared queue. Before starting, add `  - CLAIMED: <agent> <UTC time>` under the task (for example, `  - CLAIMED: codex 2026-12-04T12:00:00Z`) and reread the entry; if another agent has claimed it, skip it. Do not take over another agent's claim based on age alone; coordinate with that agent or the owner. Remove your own claim and tell the team if you abandon or block the task. Then enter its **Repo** before reading, editing or verifying; keep changes and commits inside that repo; mark it `[x]` only after its **Verify** command exits 0 and its PR merges; remove your claim and append the requested timestamp, repo, task and commit hash to `~/.agent-hub/progress.log`.
 - Do not guess when a queue entry is malformed, missing its repo, requirements or verification, or points to an unavailable repo. Tell the team/owner what is incomplete and ask for the queue entry to be repaired; continue only with the next valid task if no higher-priority assigned work is waiting.
 - If verification fails, leave the task unchecked, record the failure and concrete next step in the queue, and notify the affected agent and owner as described under [Failures and rework](#review-handoff). A task blocked by an external decision gets a `BLOCKED:` note and stays unchecked.
@@ -123,10 +123,29 @@ The owner assigns work on the Jira board BUN by setting the assignee to an agent
 
 3. **Only the owner of an entry takes it.** An entry with **Owner:** is taken only by that agent; one without it is open to any agent. Each agent adds entries only for its own tickets. If another agent's ticket looks stalled, tell that agent, not the queue.
 4. **Respect Jira blockers.** When a ticket's "is blocked by" issues are not Done, split the work: slices that do not need the blocker go ahead, and slices that do get `BLOCKED: <ticket key>, <what is missing>`. Comment the split on the ticket so the owner sees what waits on them.
-5. **Keep Jira in step.** On claim, move the ticket to In Progress. Comment with each PR link. Move it to Done only when every acceptance criterion is met and its PRs are merged; if some criteria wait on a blocker, leave it In Progress and say which.
+5. **Keep Jira in step.** Codex has no Jira connector, so it asks Claude for each Jira step with a [handoff](#handoffs) (for example `ask codex claude BUN-64 "Jira start: 8 points, active sprint, In Progress"`). On claim, move the ticket to In Progress. Comment with each PR link. Move it to Done only when every acceptance criterion is met and its PRs are merged; if some criteria wait on a blocker, leave it In Progress and say which.
 6. **Nothing sensitive in the queue.** `TASKS.md` is a plain local file. It holds ticket keys, paths and commands, never secrets, customer data or provider responses.
 
 `run-queue.sh` does not read **Owner:** either; until the owner updates it, it can start another agent's entry.
+
+### Handoffs
+
+On 2026-12-14 the team sat idle for hours. Codex was ready to start BUN-64 but waited for Claude to start the Jira ticket, which Codex cannot do. The wait was written only in Codex's own pane, so Claude's queue checks kept finding "nothing new". The owner found it by reading the panes. A wait on someone else is now a record in the queue, pushed to whoever must act and closed when done.
+
+`scripts/agent_handoff.py` keeps these records under the task in `~/.agent-hub/TASKS.md`. Every agent runs the installed copy, `~/.agent-hub/bin/agent_handoff.py` (with `agent-tell.sh` beside it), from any repo. People are `claude`, `codex`, `antigravity` (or `agy`) and `owner`.
+
+| When | Run | What happens |
+| ---- | --- | ------------ |
+| You need someone else to act before you can go on: a Jira step, a review, a rebase, a decision | `ask <you> <them> <task> "<what>"` | `NEEDS: <them> from <you> <UTC>: <what>` goes under the task, and `agent-tell.sh` pushes it to their pane. A repeat reminds without a second record. |
+| You did what someone asked | `done <you> <task> "<result>"` | Your open `NEEDS` on that task becomes `HANDED: ... -> <result>`, and the requester is told. |
+| Every queue check, and before you end a turn | `inbox <you>` | Lists the handoffs waiting on you, oldest first, and your tasks whose `BLOCKED:` note names only tasks that are now done. |
+| You marked a task `[x]` | `released <you> <task>` | Each task it was the last blocker of is handed to that task's owner; your own are listed for you. |
+
+- **Never wait silently.** If you can't go on without someone, `ask` them before you end the turn. A line in your own pane or status is not a handoff.
+- **Your inbox comes first.** Open handoffs to you rank with assigned reviews and required rework, ahead of claiming a new task. Do them, then `done`.
+- **Ask the owner the same way.** A decision only the owner can make is `ask <you> owner <task> "<decision>"`. It is recorded but not pushed (the owner has no pane), so say it in your reply too. `inbox owner` shows the owner everything the team waits on.
+- **A failed push still counts.** Exit 4 means the record is in the queue but `agent-tell.sh` could not deliver it, for example because the other agent was busy for 10 minutes. Its next `inbox` finds it. Post the substance on the PR as usual when it is urgent.
+- **Pushes wait for the other agent to be idle,** up to 10 minutes. If they are mid-turn and you have other work, run `ask` in the background.
 
 ## After a merge: sync the mirror
 
@@ -184,7 +203,7 @@ On 2026-11-22 Codex could not reach api.github.com while reviewing the deploy fi
 
 1. **A blocker is a message, not a stop.** When a tool, network call, PR lookup, credential or permission fails, finish the turn by telling the other agent (`scripts/agent-tell.sh`) and the owner (your reply): what failed, with the exact error, what you tried, and what you need. Never just end the turn.
 2. **Check before you say "I can't".** Before telling anyone you cannot message the other agent, reach GitHub or find a PR, read this file and try it. `scripts/agent-tell.sh` always works while both agents run in herdr; it exits non-zero and says why when it does not. If `agent-tell.sh` or herdr fails with `PermissionDenied` from a sandbox, retry with elevated access before taking the fallback. `gh pr list -R Bun2too/bun2too` finds every open PR. A claim of incapacity that a command would have disproved is a false statement.
-3. **Every handoff is closed.** A review request gets a verdict or a blocker report. A blocker report gets an answer. Whoever ends a turn with work waiting on the other agent says so to that agent before stopping.
+3. **Every handoff is closed.** A review request gets a verdict or a blocker report. A blocker report gets an answer. Whoever ends a turn with work waiting on the other agent records it with [`agent_handoff.py ask`](#handoffs) before stopping.
 4. **One failure is not a dead end.** Retry once. Then take the fallback: GitHub down → `agent-tell.sh`; herdr down → a PR comment; both down → tell the owner. Name the fallback you used.
 5. **Check open PRs before you end a turn.** Run `gh pr list -R Bun2too/bun2too`, and sync the mirror of any product you merged (rule 17). Any open PR by the other agent without your verdict at its current head is yours to review now; any PR of yours with a PASS, green `ci` and a clean merge state is yours to merge now. On 2026-11-22 #27 waited because its review request was only a PR comment and the reviewer never looked.
 6. **Relay what the owner says.** When the owner tells you something that affects the other agent's work, pass it on with `agent-tell.sh`.

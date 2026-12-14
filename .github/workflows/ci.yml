@@ -28,7 +28,7 @@ jobs:
             infra: ['bun2too-support-agent/infra/terraform/**']
             crew: ['bun2too-crew-team/**']
             website: ['bun2too-website/**']
-            agent_ops: ['scripts/metrics/**', 'docs/agents/daily-agent-delivery-metrics.md', 'AGENTS.md', '.github/workflows/daily-agent-productivity.yml']
+            agent_ops: ['scripts/metrics/**', 'scripts/agent_handoff.py', 'scripts/test_agent_handoff.py', 'docs/agents/daily-agent-delivery-metrics.md', 'AGENTS.md', '.github/workflows/daily-agent-productivity.yml']
 
   support-agent:
     needs: changes
@@ -136,6 +136,8 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/metrics -p 'test_*.py'
           python3 -m py_compile scripts/metrics/daily_productivity.py
+      - name: Test the handoff inbox (docs/agents/collaboration.md, "Handoffs")
+        run: python3 -m unittest discover -s scripts -p 'test_agent_handoff.py'
 
   langsmith-deprecations:
     # LangSmith removes its v1 run-read API on 31 Jan 2027 (docs/specs/langsmith-smithdb-migration.md).
