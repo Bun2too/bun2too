@@ -183,6 +183,27 @@ class HandoffTest(unittest.TestCase):
         self.assertIn("BUN-68 is yours and unblocked", out)
         self.assertEqual(self.pushes(), [])
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores file modes")
+    def test_a_read_only_queue_still_shows_the_inbox_and_refuses_writes_clearly(self) -> None:
+        # 2026-12-14: Codex's sandbox can't write ~/.agent-hub, and inbox failed on the lock file.
+        self.assertEqual(self.run_cli("ask", "claude", "codex", "BUN-64", "cross-review PR #6")[0], 0)
+        root, lock = Path(self.dir.name), Path(self.dir.name) / ".tasks.lock"
+        before = self.tasks.read_text()
+        lock.chmod(0o444)
+        root.chmod(0o555)
+        try:
+            code, out = self.run_cli("inbox", "codex")
+            self.assertEqual(code, 0)
+            self.assertIn("NEEDS BUN-64 from claude", out)
+
+            code, out = self.run_cli("done", "codex", "BUN-64", "PASS")
+            self.assertEqual(code, 3)
+            self.assertIn("Nothing recorded: post it on the PR or in your reply", out)
+            self.assertEqual(self.tasks.read_text(), before)
+        finally:
+            root.chmod(0o755)
+            lock.chmod(0o644)
+
 
 if __name__ == "__main__":
     unittest.main()
