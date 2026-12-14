@@ -16,8 +16,11 @@ Commands:
 
 People: claude, codex, antigravity (or agy) and owner. The owner has no herdr pane, so a handoff to
 the owner is recorded only: say it in your reply as well.
-Exit codes: 0 done; 1 nothing to do or the task is not in the queue; 2 usage; 4 recorded, but a push
-failed (agent-tell.sh printed why: follow its fallback; the record stays for the next inbox check).
+inbox only reads, so it works where the queue is read-only, such as an agent's sandbox. The other
+commands write and stop with exit 3 there: post the handoff on the PR or in your reply instead.
+Exit codes: 0 done; 1 nothing to do or the task is not in the queue; 2 usage; 3 the queue can't be
+written from here; 4 recorded, but a push failed (agent-tell.sh printed why: follow its fallback; the
+record stays for the next inbox check).
 Environment: AGENT_HUB (default ~/.agent-hub), AGENT_TELL (default agent-tell.sh beside this file).
 Standard library only; runs on Python 3.9 and later.
 """
@@ -43,6 +46,10 @@ KEY = re.compile(r"\b[A-Z][A-Z0-9]*-\d+\b")
 
 
 class Usage(Exception):
+    pass
+
+
+class ReadOnly(Exception):
     pass
 
 
@@ -99,7 +106,11 @@ def parse(lines: list[str]) -> dict[str, Task]:
 def queue() -> Iterator[list[str]]:
     """The queue's lines, under a lock; whatever the caller leaves in the list is written back atomically."""
     path = hub() / "TASKS.md"
-    with open(hub() / ".tasks.lock", "w") as lock:
+    try:
+        lock = open(hub() / ".tasks.lock", "w")
+    except OSError as error:
+        raise ReadOnly(f"can't write {hub()} from here ({error.strerror})") from None
+    with lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         lines = path.read_text(encoding="utf-8").splitlines()
         before = list(lines)
@@ -109,6 +120,11 @@ def queue() -> Iterator[list[str]]:
             with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write("\n".join(lines) + "\n")
             os.replace(tmp, path)
+
+
+def read_queue() -> list[str]:
+    """The queue's lines, without the lock: writers replace the file atomically, so a read sees a whole queue."""
+    return (hub() / "TASKS.md").read_text(encoding="utf-8").splitlines()
 
 
 def tell(to: str, message: str) -> bool:
@@ -178,19 +194,19 @@ def done(me: str, key: str, result: str) -> int:
 
 def inbox(me: str) -> int:
     me = person(me)
-    with queue() as lines:
-        tasks = parse(lines)
-        waiting = []
-        for task in tasks.values():
-            for line in lines[task.start : task.end]:
-                match = NEEDS.match(line)
-                if match and match.group(1) == me:
-                    waiting.append((match.group(3), task.key, match.group(2), match.group(4)))
-        ready = [
-            task
-            for task in tasks.values()
-            if not task.done and task.owner == me and task.blocked and unblocked(task, tasks)
-        ]
+    lines = read_queue()
+    tasks = parse(lines)
+    waiting = []
+    for task in tasks.values():
+        for line in lines[task.start : task.end]:
+            match = NEEDS.match(line)
+            if match and match.group(1) == me:
+                waiting.append((match.group(3), task.key, match.group(2), match.group(4)))
+    ready = [
+        task
+        for task in tasks.values()
+        if not task.done and task.owner == me and task.blocked and unblocked(task, tasks)
+    ]
     for stamp, key, frm, what in sorted(waiting):
         print(f"NEEDS {key} from {frm} since {stamp}: {what}")
     for task in ready:
@@ -208,8 +224,7 @@ def unblocked(task: Task, tasks: dict[str, Task]) -> bool:
 
 def released(me: str, key: str) -> int:
     me = person(me)
-    with queue() as lines:
-        tasks = parse(lines)
+    tasks = parse(read_queue())
     finished = tasks.get(key)
     if finished is None or not finished.done:
         print(f"{key} is not a done task in the queue: mark it [x] first", file=sys.stderr)
@@ -243,6 +258,9 @@ def main(argv: list[str]) -> int:
     except Usage as error:
         print(f"agent_handoff: {error}", file=sys.stderr)
         return 2
+    except ReadOnly as error:
+        print(f"agent_handoff: {error}. Nothing recorded: post it on the PR or in your reply.", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

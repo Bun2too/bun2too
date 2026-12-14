@@ -145,6 +145,7 @@ On 2026-12-14 the team sat idle for hours. Codex was ready to start BUN-64 but w
 - **Your inbox comes first.** Open handoffs to you rank with assigned reviews and required rework, ahead of claiming a new task. Do them, then `done`.
 - **Ask the owner the same way.** A decision only the owner can make is `ask <you> owner <task> "<decision>"`. It is recorded but not pushed (the owner has no pane), so say it in your reply too. `inbox owner` shows the owner everything the team waits on.
 - **A failed push still counts.** Exit 4 means the record is in the queue but `agent-tell.sh` could not deliver it, for example because the other agent was busy for 10 minutes. Its next `inbox` finds it. Post the substance on the PR as usual when it is urgent.
+- **A sandbox that can't write the queue still reads it.** `inbox` needs no write access. If `ask` or `done` exits 3, nothing was recorded: post the handoff on the PR or in your reply, and the agent that can write the queue records it for you. Making `~/.agent-hub` writable for that agent is the owner's call.
 - **Pushes wait for the other agent to be idle,** up to 10 minutes. If they are mid-turn and you have other work, run `ask` in the background.
 
 ## After a merge: sync the mirror
