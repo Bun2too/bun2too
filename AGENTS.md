@@ -28,7 +28,7 @@ Define (`/spec`) → Plan (`/plan`, `/to-tickets`) → Build (`/build`, test-fir
 6. **Respect existing work.** Run `git status --short` first. Never reset, discard, stage or commit someone else's changes.
 7. **Secrets stay out.** Never read, print, commit or paste `.env*`, tokens or responses that contain secrets. Runtime secrets live in GitHub environment secrets and HCP Terraform.
 8. **Hard-to-reverse decisions get an ADR,** in `docs/adr/` or the product's `docs/adr/`. Solution designs and ADRs go through the [Architecture Board of Review](docs/agents/collaboration.md#architecture-board-of-review-abr); the owner decides.
-9. **Agents merge; nobody pushes to `main`.** Every change lands through a PR with Rebase and merge, never a direct or force push.
+9. **Agents merge; nobody pushes to `main`.** Every change lands through a PR with Rebase and merge, never a direct or force push. Never merge `main` into a PR branch, and never rebase a pushed branch: a PR that conflicts with `main` or carries a merge commit is replaced by a fresh branch from `origin/main`, with the old PR closed. Agents do this themselves and don't ask the owner to rebase or force-merge ([steps](docs/agents/collaboration.md#conflicts-and-merge-blockers)).
    - A lead agent merges when `ci` is green and the other lead agent's cross-review PASS names the exact head.
    - The factory loop merges on CI and review PASS at the exact head.
    - Prod deploys need the owner's approval in the `support-prod` environment.
