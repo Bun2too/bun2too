@@ -64,10 +64,24 @@ AGENTS.md rule 14. Every open PR can start CI, a paid factory review and a cross
 - **The PR exists: build on it.** Fetch it and base your work on its head commit (`git switch -c <you>/<topic> origin/<its branch>`, or cherry-pick your commits onto it). Commit one product per commit (rule 2), then push to the PR's branch (`git push origin HEAD:<its branch>`). Do not open another PR.
 - **No PR yet: open one.** Branch from `origin/main`, then commit, push and open the PR for the feature as soon as it is complete and passes its checks locally.
 - **Don't park work.** Finished work does not stay on a local branch. It goes to the open PR for its feature, or into a new one.
-- **Take turns on a shared PR.** Pull right before you commit, so you never need a force-push (rule 9). Push one batch, then comment on the PR with the new head commit, so the other agent pulls before its next commit and cross-reviews it.
+- **Take turns on a shared PR.** Pull right before you commit, so you never need a force-push (rule 9). Pull with `git pull --rebase`, never `git merge origin/main`: a merge commit blocks the rebase merge later. Push one batch, then comment on the PR with the new head commit, so the other agent pulls before its next commit and cross-reviews it.
 - **Never stack, never overlap.** No PR is based on another open PR's branch. No two open PRs touch the same file. A PR that needs another PR's changes to pass (for example a gate that the other PR adds) goes into that PR.
-- **Conflicts first.** A PR that conflicts with `main` is fixed by its author before any other work. Agents don't force-push and `main` keeps a linear history, so the author asks the owner to rebase the branch, or moves its commits to a fresh branch from `origin/main` and closes the old PR in the same step.
+- **Conflicts first.** A PR that conflicts with `main`, or can't be rebase-merged, is replaced before any other work. See [Conflicts and merge blockers](#conflicts-and-merge-blockers).
 - **Close what is dead.** A superseded or abandoned PR is closed the same day, with a link to the PR that carries its work. Stale agent PRs (no activity for 48 hours) are closed too.
+
+## Conflicts and merge blockers
+
+AGENTS.md rule 9. This is the standard path for a PR that can't be merged as it stands. It needs no force push and no owner action, and every step runs through `scripts/as-agent.sh`.
+
+1. **Don't create the blocker.** Never run `git merge origin/main` on a PR branch. Before the first push, bring `main` in with `git rebase origin/main`. Once a branch is pushed, don't rebase it either: that is a force push.
+2. **Check the cause.** `git rev-list --merges origin/main..HEAD` lists any merge commit. A branch with one can't be rebase-merged. A conflict (`mergeStateStatus` DIRTY) means the branch needs replacing too.
+3. **Replace the PR.** Create `<you>/<topic>-v2` from `origin/main`, then `scripts/as-agent.sh <you> git cherry-pick <commits>`, skipping merge commits. Resolve conflicts on the new branch, keeping `main`'s newer changes.
+4. **Check the content.** Outside the files `main` changed since the old head, `git diff <old-head> HEAD -- <paths>` must show no deleted lines. Run the product's check (`make check` or its equivalent) on the new head.
+5. **Push as a new ref.** `scripts/as-agent.sh <you> git push origin <sha>:refs/heads/<you>/<topic>-v2`. Never `--force`. Open the replacement PR with a body that links the old one.
+6. **Ask for a new review.** The reviewer's PASS on the old head doesn't carry over. Ask at the new head, with `scripts/agent-tell.sh` and the queue, then run `scripts/wait-review.sh` on it.
+7. **Close the old PR** with a link to the new one, as soon as the new one is open. Its review history stays on it.
+
+Escalate to the owner only when a rule itself is unclear, such as whether a process PR may replace another. A git step is never an owner decision.
 
 ## Cross-review
 
