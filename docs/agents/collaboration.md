@@ -66,22 +66,20 @@ AGENTS.md rule 14. Every open PR can start CI, a paid factory review and a cross
 - **Don't park work.** Finished work does not stay on a local branch. It goes to the open PR for its feature, or into a new one.
 - **Take turns on a shared PR.** Pull right before you commit, so you never need a force-push (rule 9). Pull with `git pull --rebase`, never `git merge origin/main`: a merge commit blocks the rebase merge later. Push one batch, then comment on the PR with the new head commit, so the other agent pulls before its next commit and cross-reviews it.
 - **Never stack, never overlap.** No PR is based on another open PR's branch. No two open PRs touch the same file. A PR that needs another PR's changes to pass (for example a gate that the other PR adds) goes into that PR.
-- **Conflicts first.** A PR that conflicts with `main`, or can't be rebase-merged, is replaced before any other work. See [Conflicts and merge blockers](#conflicts-and-merge-blockers).
+- **Conflicts first.** A PR that conflicts with `main`, or can't be rebase-merged, is replaced before any other work. See [Keep PRs conflict-free](#keep-prs-conflict-free).
 - **Close what is dead.** A superseded or abandoned PR is closed the same day, with a link to the PR that carries its work. Stale agent PRs (no activity for 48 hours) are closed too.
 
-## Conflicts and merge blockers
+## Keep PRs conflict-free
 
-AGENTS.md rule 9. This is the standard path for a PR that can't be merged as it stands. It needs no force push and no owner action, and every step runs through `scripts/as-agent.sh`.
+AGENTS.md rule 9. A PR reaches the remote already clean against `main`, so it never needs a rebase, a force push or a manual merge later.
 
-1. **Don't create the blocker.** Never run `git merge origin/main` on a PR branch. Before the first push, bring `main` in with `git rebase origin/main`. Once a branch is pushed, don't rebase it either: that is a force push.
-2. **Check the cause.** `git rev-list --merges origin/main..HEAD` lists any merge commit. A branch with one can't be rebase-merged. A conflict (`mergeStateStatus` DIRTY) means the branch needs replacing too.
-3. **Replace the PR.** Create `<you>/<topic>-v2` from `origin/main`, then `scripts/as-agent.sh <you> git cherry-pick <commits>`, skipping merge commits. Resolve conflicts on the new branch, keeping `main`'s newer changes.
-4. **Check the content.** Outside the files `main` changed since the old head, `git diff <old-head> HEAD -- <paths>` must show no deleted lines. Run the product's check (`make check` or its equivalent) on the new head.
-5. **Push as a new ref.** `scripts/as-agent.sh <you> git push origin <sha>:refs/heads/<you>/<topic>-v2`. Never `--force`. Open the replacement PR with a body that links the old one.
-6. **Ask for a new review.** The reviewer's PASS on the old head doesn't carry over. Ask at the new head, with `scripts/agent-tell.sh` and the queue, then run `scripts/wait-review.sh` on it.
-7. **Close the old PR** with a link to the new one, as soon as the new one is open. Its review history stays on it.
-
-Escalate to the owner only when a rule itself is unclear, such as whether a process PR may replace another. A git step is never an owner decision.
+1. **Resolve before you push.** Before the first push, run `git fetch origin` and `git rebase origin/main` on your local branch. Resolve conflicts there, run the product's check, then push. Don't use `git merge origin/main` on a PR branch: a merge commit blocks the rebase merge.
+2. **Check before every push.** `git merge-tree --write-tree HEAD origin/main` must report no conflict, and `git rev-list --merges origin/main..HEAD` must print nothing. If either fails, fix it locally first.
+3. **Keep PRs short-lived.** Open, review and merge within one working day (trunk-based development). The longer a PR is open, the more `main` moves under it.
+4. **Merge as soon as it passes.** When CI and the cross-review pass at the head, the author merges (`scripts/as-agent.sh <you> gh pr merge <n> --rebase --match-head-commit <sha>`). Don't add commits to a PR that has already passed review.
+5. **Open decision: `main` moves under an open PR.** A PR can still conflict if `main` changes after its push. The owner has to choose how that is resolved, because both options differ from rule 9 as written:
+   - **Merge queue.** GitHub updates and tests the PR on the author's behalf, so no one rewrites a branch. Needs a plan that supports rulesets.
+   - **`--force-with-lease` on the author's own feature branch, never on `main`.** Free and available now. Rule 9 must then allow it.
 
 ## Cross-review
 
