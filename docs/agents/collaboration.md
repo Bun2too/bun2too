@@ -77,9 +77,7 @@ AGENTS.md rule 9. A PR reaches the remote already clean against `main`, so it ne
 2. **Check before every push.** `git merge-tree --write-tree HEAD origin/main` must report no conflict, and `git rev-list --merges origin/main..HEAD` must print nothing. If either fails, fix it locally first.
 3. **Keep PRs short-lived.** Open, review and merge within one working day (trunk-based development). The longer a PR is open, the more `main` moves under it.
 4. **Merge as soon as it passes.** When CI and the cross-review pass at the head, the author merges (`scripts/as-agent.sh <you> gh pr merge <n> --rebase --match-head-commit <sha>`). Don't add commits to a PR that has already passed review.
-5. **Open decision: `main` moves under an open PR.** A PR can still conflict if `main` changes after its push. The owner has to choose how that is resolved, because both options differ from rule 9 as written:
-   - **Merge queue.** GitHub updates and tests the PR on the author's behalf, so no one rewrites a branch. Needs a plan that supports rulesets.
-   - **`--force-with-lease` on the author's own feature branch, never on `main`.** Free and available now. Rule 9 must then allow it.
+5. **Open decision: `main` moves under an open PR.** A PR can still conflict if `main` changes after its push. The owner has to choose how that is resolved. Options are not decided here.
 
 ## Cross-review
 
