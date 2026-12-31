@@ -19,18 +19,18 @@ QUERY = """query($after: String) { organization(login: "Bun2too") { repositories
   pageInfo { hasNextPage endCursor }
   nodes { name defaultBranchRef { name }
     pullRequests(first: 50, states: OPEN) { nodes { number title baseRefName headRefOid mergeable updatedAt author { login }
-      comments(last: 30) { nodes { body createdAt } } } }
+      comments(last: 30) { nodes { body createdAt } } reviews(last: 10) { nodes { body createdAt } } } }
     refs(refPrefix: "refs/heads/", first: 100) { nodes { name target { oid }
       associatedPullRequests(first: 1, states: MERGED) { nodes { headRefOid } } } } } } } }"""
 
 
 def passed(pr):
     """When the newest verdict on this exact version was a PASS, or None."""
-    for comment in reversed(pr["comments"]["nodes"]):
+    for comment in sorted(pr["comments"]["nodes"] + pr["reviews"]["nodes"], key=lambda c: c["createdAt"], reverse=True):
         body = comment["body"]
         if not re.search(rf"\b{pr['headRefOid'][:7]}[0-9a-f]*\b", body):
             continue
-        verdicts = re.findall(r"^\W*(?:CROSS-REVIEW \(\w+\): )?(PASS|FAIL)\b", body, re.M)
+        verdicts = re.findall(r"^\W*(?:VERDICT: |CROSS-REVIEW(?: \(\w+\))?: )?(PASS|FAIL)\b", body, re.M)
         if verdicts:
             return comment["createdAt"] if verdicts[-1] == "PASS" else None
     return None

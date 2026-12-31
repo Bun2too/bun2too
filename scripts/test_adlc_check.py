@@ -12,9 +12,10 @@ HEAD = "a1b2c3d" + "0" * 33
 NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
 
 
-def repo(comments=(), base="main", refs=(), **more):
+def repo(comments=(), base="main", refs=(), reviews=(), **more):
     pr = {"number": 1, "title": "t", "baseRefName": base, "headRefOid": HEAD, "mergeable": "MERGEABLE", "updatedAt": "2026-12-31T11:00:00Z",
-          "author": {"login": "x"}, "comments": {"nodes": [{"body": b, "createdAt": "2026-12-31T08:00:00Z"} for b in comments]}}
+          "author": {"login": "x"}, "comments": {"nodes": [{"body": b, "createdAt": f"2026-12-31T08:0{i}:00Z"} for i, b in enumerate(comments)]},
+          "reviews": {"nodes": [{"body": b, "createdAt": "2026-12-31T08:30:00Z"} for b in reviews]}}
     return {"name": "r", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": [{**pr, **more}]}, "refs": {"nodes": list(refs)}}
 
 
@@ -36,6 +37,13 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(self.found([ok, ok.replace("PASS", "FAIL")]), "")
         self.assertEqual(self.found(["Reviewed commit: 9999999\nCROSS-REVIEW (codex): PASS"]), "")
         self.assertEqual(self.found([f"{HEAD}: this will not PASS yet"]), "")
+
+    def test_every_documented_verdict_format_counts(self):
+        for verdict in ("VERDICT: PASS", "CROSS-REVIEW: PASS", "CROSS-REVIEW (codex): PASS", "**PASS**"):
+            self.assertIn("not merged", self.found([f"Reviewed commit: {HEAD}\n{verdict}"]), verdict)
+        ok = f"Reviewed commit: {HEAD}\nPASS"
+        self.assertIn("not merged", self.found(reviews=[ok]))
+        self.assertEqual(self.found([ok], reviews=[ok.replace("PASS", "FAIL")]), "")
 
     def test_stacked_conflicting_and_idle(self):
         self.assertIn("stacked on feature", self.found(base="feature", refs=[ref("feature")]))
