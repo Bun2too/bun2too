@@ -9,7 +9,7 @@
 3. Commit one product per commit (`feat(support-agent): ...`, `fix(crew-team): ...`, `docs(root): ...`).
 4. Open a PR early. CI runs only the jobs for the products the PR touches.
 5. Under [ADR 0005](../adr/0005-factory-review-loop-merges-product-prs.md), the factory loop or a lead agent rebase-merges a PR, factory PRs included, only after green `ci` and a passing review on the exact head commit. Keep linear history; delete the branch after merge.
-6. Merging to `main` deploys the support agent to **dev**, then **qa**, then waits for a person to approve **prod**. See [environments and release](environments-and-release.md).
+6. Merging to `main` deploys the support agent to **qa**, then waits for a person to approve **prod**. See [environments and release](environments-and-release.md).
 
 ## Unfinished work
 
