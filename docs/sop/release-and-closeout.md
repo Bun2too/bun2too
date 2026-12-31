@@ -21,11 +21,22 @@ This applies to every Bun2too repository and every lead agent. The owner first g
 2. **Say what was not delivered.** Stopped or replaced work is closed as "not delivered", with the reason and what would reopen it. It never stays open "in case".
 3. **Never edit a release.** Fix it with a new version. For something sold to customers, the release holds the exact files the customer gets.
 4. **Waiting on the owner is a state, not a parking place.** Record it with `agent_handoff.py ask <you> owner`, with one clear question. Agents do not merge or close these.
-5. **Each agent closes its own work.** Do not leave it for a cleanup, and do not close another agent's work without its evidence.
+5. **Split off proof that cannot run yet.** If the code is merged but a check needs access nobody has, close the code ticket and open one for the check, marked as blocked, with who can unblock it.
+6. **Close from evidence, not from a merge.** Do not write `Closes #n` when the fix still has to be proven in production.
+7. **Tests clean up after themselves.** A test must not leave tickets on a real board.
+8. **Each agent closes its own work.** Do not leave it for a cleanup, and do not close another agent's work without its evidence.
 
-## Versions
+## Versions and changelogs
 
-`MAJOR.MINOR.PATCH`: a fix raises the last number, a new feature the middle one, a redesign or breaking change the first. Tags are `v1.2.3`, or `<product>-v1.2.3` where a repository holds several products.
+- **Something customers download or install** gets `MAJOR.MINOR.PATCH`: a fix raises the last number, a new feature the middle one, a redesign or breaking change the first. The tag is `<product>-v1.2.3`. Write its changelog section for the customer.
+- **A service we run** gets a tag on each production deploy: `<product>/prod-YYYYMMDD-<short commit>`. Generate its changelog from the commits since the last tag, and put it on the GitHub release. Rolling back means deploying an earlier tag.
+
+| Product | What releases it | Who approves |
+| --- | --- | --- |
+| Etsy shop | `tools/release.py` in its repository, once the listing is live | Owner, per product or through the autopilot switch |
+| Support agent | [environments and release](environments-and-release.md) | `support-prod` reviewers |
+| Website and crew team | Mirror sync with `--release` (AGENTS.md rule 17) | Owner |
+| Anything not listed | Add its row here before its first production release | |
 
 ## The check
 
@@ -33,6 +44,7 @@ This applies to every Bun2too repository and every lead agent. The owner first g
 
 - Run it at the start of a session. Close your own items before starting new work.
 - Once a day, the agent that maps a project's tickets compares open Jira tickets with closed queue lines, and fixes any difference.
+- When a sprint ends, each area's owner also checks its epics and its Confluence trackers, and marks finished or replaced ones.
 
 ## Where things live
 
