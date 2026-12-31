@@ -18,7 +18,7 @@ from pathlib import Path
 QUERY = """query($after: String) { organization(login: "Bun2too") { repositories(first: 25, after: $after, isArchived: false) {
   pageInfo { hasNextPage endCursor }
   nodes { name defaultBranchRef { name }
-    pullRequests(first: 50, states: OPEN) { nodes { number title baseRefName headRefOid mergeable updatedAt author { login }
+    pullRequests(first: 50, states: OPEN) { nodes { number title baseRefName headRefOid mergeable updatedAt author { login } labels(first: 20) { nodes { name } }
       comments(last: 30) { nodes { body createdAt } } reviews(last: 10) { nodes { body createdAt } } } }
     refs(refPrefix: "refs/heads/", first: 100) { nodes { name target { oid }
       associatedPullRequests(first: 1, states: MERGED) { nodes { headRefOid } } } } } } } }"""
@@ -40,11 +40,22 @@ def when(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def for_owner(pr):
+    return any(label["name"] == "owner-decision" for label in pr["labels"]["nodes"])
+
+
+def waiting(repo):
+    """One line per pull request that only the owner can move."""
+    return [f"{repo['name']} #{pr['number']}: {pr['title'][:70]}" for pr in repo["pullRequests"]["nodes"] if for_owner(pr)]
+
+
 def leftovers(repo, now):
     """One line per leftover in this repository."""
     default = (repo["defaultBranchRef"] or {}).get("name")
     found = []
     for pr in repo["pullRequests"]["nodes"]:
+        if for_owner(pr):
+            continue
         why = []
         verdict = passed(pr)
         if verdict and now - when(verdict) > timedelta(hours=2):
@@ -85,11 +96,15 @@ def main():
         return 2
     try:
         now = datetime.now(timezone.utc)
-        found = [line for repo in repositories(sys.argv[1]) for line in leftovers(repo, now)]
+        repos = list(repositories(sys.argv[1]))
+        found = [line for repo in repos for line in leftovers(repo, now)]
+        owner = [line for repo in repos for line in waiting(repo)]
     except (OSError, subprocess.TimeoutExpired, KeyError, TypeError, ValueError) as error:
         print(f"Close-out check could not run: {error}", file=sys.stderr)
         return 2
     print("Nothing left over." if not found else f"{len(found)} leftover item(s). Close out your own before new work (docs/sop/release-and-closeout.md):\n- " + "\n- ".join(found))
+    if owner:
+        print(f"Waiting on the owner ({len(owner)}):\n- " + "\n- ".join(owner))
     return 1 if found else 0
 
 

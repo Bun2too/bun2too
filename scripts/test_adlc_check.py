@@ -14,7 +14,7 @@ NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
 
 def repo(comments=(), base="main", refs=(), reviews=(), **more):
     pr = {"number": 1, "title": "t", "baseRefName": base, "headRefOid": HEAD, "mergeable": "MERGEABLE", "updatedAt": "2026-12-31T11:00:00Z",
-          "author": {"login": "x"}, "comments": {"nodes": [{"body": b, "createdAt": f"2026-12-31T08:0{i}:00Z"} for i, b in enumerate(comments)]},
+          "author": {"login": "x"}, "labels": {"nodes": []}, "comments": {"nodes": [{"body": b, "createdAt": f"2026-12-31T08:0{i}:00Z"} for i, b in enumerate(comments)]},
           "reviews": {"nodes": [{"body": b, "createdAt": "2026-12-31T08:30:00Z"} for b in reviews]}}
     return {"name": "r", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": [{**pr, **more}]}, "refs": {"nodes": list(refs)}}
 
@@ -44,6 +44,13 @@ class Leftovers(unittest.TestCase):
         ok = f"Reviewed commit: {HEAD}\nPASS"
         self.assertIn("not merged", self.found(reviews=[ok]))
         self.assertEqual(self.found([ok], reviews=[ok.replace("PASS", "FAIL")]), "")
+
+    def test_owner_decisions_are_listed_apart(self):
+        labels = {"nodes": [{"name": "owner-decision"}]}
+        idle = repo(updatedAt="2026-12-01T00:00:00Z", labels=labels)
+        self.assertEqual(adlc_check.leftovers(idle, NOW), [])
+        self.assertEqual(adlc_check.waiting(idle), ["r #1: t"])
+        self.assertEqual(adlc_check.waiting(repo()), [])
 
     def test_stacked_conflicting_and_idle(self):
         self.assertIn("stacked on feature", self.found(base="feature", refs=[ref("feature")]))
