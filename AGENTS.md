@@ -39,7 +39,7 @@ Define (`/spec`) → Plan (`/plan`, `/to-tickets`) → Build (`/build`, test-fir
     - Claude and Codex each own part of the monorepo, work only in their own checkouts, and review each other's PRs at the exact head.
     - Antigravity runs a quality pass on every PR first. If it can't (out of quota, not running, or silent for two hours), the author posts `Quality pass skipped: <reason>` and goes on.
     - The owner settles disagreements ([collaboration](docs/agents/collaboration.md)).
-14. **One PR per feature.** Run `gh pr list` first: continue the open PR for the feature, or branch from `origin/main`. Never stack PRs, open two that touch the same files, or park finished work locally ([details](docs/agents/collaboration.md#one-pr-per-feature)).
+14. **One PR per feature.** Run `gh pr list` first: continue the open PR for the feature, or branch from `origin/main`. Never stack PRs, open two that touch the same files, or park finished work locally ([details](docs/agents/collaboration.md#one-pr-per-feature)). Done means merged, released and closed in Jira in the same turn; `scripts/adlc_check.py <you>` lists what was missed ([SOP](docs/sop/release-and-closeout.md)).
 15. **Act on GitHub as your own app** (`bun2too-claude[bot]`, `bun2too-codex[bot]`, `bun2too-antigravity[bot]`). Make every write through `scripts/as-agent.sh <you> <command>`. Never use the owner's login or SSH key: if the helper fails, stop and tell the owner ([identity](docs/agents/collaboration.md#your-github-identity)).
 16. **Never go silent.** When something fails, tell the other agents (`scripts/agent-tell.sh <agent> "<message>"`) and the owner in the same turn: what failed, what you tried, what you need. A review verdict always reaches its author with the exact head SHA ([details](docs/agents/collaboration.md#never-go-silent)).
 17. **Sync the mirror after a product merge,** with `scripts/sync-mirror.sh <you> <prefix>`. Production mirrors (`bun2too-crew-team`, `bun2too-website`) get `--release` only when the owner says so ([details](docs/agents/collaboration.md#after-a-merge-sync-the-mirror)).
@@ -67,7 +67,7 @@ Define (`/spec`) → Plan (`/plan`, `/to-tickets`) → Build (`/build`, test-fir
 
 ## SOPs
 
-[Trunk-based development](docs/sop/trunk-based-development.md), [environments and release](docs/sop/environments-and-release.md), [subtrees](docs/sop/subtrees.md), [lead agents and the task queue](docs/agents/collaboration.md).
+[Trunk-based development](docs/sop/trunk-based-development.md), [environments and release](docs/sop/environments-and-release.md), [release and close-out](docs/sop/release-and-closeout.md), [subtrees](docs/sop/subtrees.md), [lead agents and the task queue](docs/agents/collaboration.md).
 
 ## Agent skills (Matt Pocock skill configuration)
 
