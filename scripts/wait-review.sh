@@ -5,6 +5,7 @@
 # Run it in the background right after you ask for a review, so the verdict reaches you
 # even if the herdr prompt does not. Set GH_REPO for a repository other than bun2too.
 # Only a comment written by the agent it names counts, and never one by the pull request's author.
+# A relayed verdict does not count here: the guide says how to check one by hand.
 # Exits: 0 PASS, 1 FAIL, 2 wrong use, 3 the head moved (a new commit needs a new review),
 # 4 GitHub could not be reached five times in a row: the verdict is unknown, and nobody is watching any more.
 set -euo pipefail

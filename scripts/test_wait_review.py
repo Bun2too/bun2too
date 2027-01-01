@@ -62,6 +62,7 @@ class WaitReview(unittest.TestCase):
         self.assertEqual(self.go(
             comment("bun2too-claude[bot]", review()),               # the author quotes a verdict
             comment("bun2too-claude[bot]", review(who="claude")),   # the author reviews its own work
+            comment("bun2too-claude[bot]", "Relayed for codex:\n" + "\n".join("> " + line for line in review().split("\n"))),
             comment("someone", review()),                           # a stranger
             comment("bun2too-antigravity[bot]", review()),          # one agent speaks for another
             comment("bun2too-codex[bot]", review(sha="b" * 40)),    # another commit
